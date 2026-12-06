@@ -10,7 +10,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +23,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
@@ -54,12 +58,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.replypilot.ai.data.AppSettings
 import com.replypilot.ai.data.GENERIC_SYSTEM_PROMPT
+import com.replypilot.ai.data.LogoData
 import com.replypilot.ai.data.HistoryEntry
 import com.replypilot.ai.data.HistoryRepository
 import com.replypilot.ai.data.OrdersRepository
@@ -78,10 +85,39 @@ class MainActivity : ComponentActivity() {
         val historyRepository = HistoryRepository(applicationContext)
         val ordersRepository = OrdersRepository(applicationContext)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Crimson, background = Dark, surface = Panel)) {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Silver, onPrimary = Color.Black, secondary = SilverDark,
+                    background = Dark, surface = Panel, onSurface = Color.White,
+                    onSurfaceVariant = SilverDark, error = Red
+                )
+            ) {
                 ReplyPilotDashboard(repository, shopRepository, historyRepository, ordersRepository)
             }
         }
+    }
+}
+
+/** The real JDH Fashion logo, embedded as Base64 in LogoData.kt (the snapshot push
+ *  carries UTF-8 text only, so no binary drawable can be pushed). Decoded once and
+ *  shown in a circular frame with a thin silver ring. */
+@Composable
+private fun JdhLogoImage(modifier: Modifier) {
+    val bitmap = remember {
+        try {
+            val bytes = android.util.Base64.decode(LogoData.base64, android.util.Base64.DEFAULT)
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (e: Exception) {
+            null
+        }
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = "JDH Fashion logo",
+            contentScale = ContentScale.Crop,
+            modifier = modifier.clip(CircleShape).border(2.dp, Silver, CircleShape)
+        )
     }
 }
 
@@ -108,11 +144,18 @@ private fun ReplyPilotDashboard(
     Surface(modifier = Modifier.fillMaxSize(), color = Dark) {
         Column(modifier = Modifier.fillMaxSize()) {
             Box(
-                modifier = Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(24.dp)).background(HeaderGradient).padding(20.dp)
+                modifier = Modifier.fillMaxWidth().padding(16.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Panel)
+                    .border(1.dp, SilverDark, RoundedCornerShape(24.dp))
+                    .padding(20.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("JDH Fashion", style = MaterialTheme.typography.headlineLarge, color = Color.White)
-                    Text("ReplyPilot · AI অটো-রিপ্লাই এজেন্ট", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    JdhLogoImage(Modifier.size(76.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("JDH Fashion", style = MaterialTheme.typography.headlineLarge, color = Color.White)
+                        Text("ReplyPilot · AI অটো-রিপ্লাই এজেন্ট", style = MaterialTheme.typography.bodyMedium, color = SilverMid)
+                    }
                 }
             }
             Box(modifier = Modifier.weight(1f)) {
@@ -189,7 +232,7 @@ private fun HomeTab(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("আজকের হিসাব", style = MaterialTheme.typography.titleLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.weight(1f)) { StatCard("আজ মেসেজ", todayHistory.size.toString(), Violet) }
+                    Box(Modifier.weight(1f)) { StatCard("আজ মেসেজ", todayHistory.size.toString(), Silver) }
                     Box(Modifier.weight(1f)) { StatCard("উত্তর পাঠানো", todaySent.toString(), Green) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -287,7 +330,7 @@ private fun HomeTab(
                 if (testResult.isNotBlank()) Text(testResult, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        item { Text("ReplyPilot AI · v1.1.0 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+        item { Text("ReplyPilot AI · v1.2.0 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
         item { Spacer(Modifier.height(8.dp)) }
     }
 }

@@ -62,7 +62,7 @@ fun ProductsScreen(shopRepository: ShopRepository, scope: CoroutineScope) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("পণ্য", style = MaterialTheme.typography.headlineSmall, color = Crimson)
+            Text("পণ্য", style = MaterialTheme.typography.headlineSmall, color = Silver)
             Text("দাম বা স্টক বদলালে বটের উত্তরও নিজে থেকে বদলে যাবে। স্টক ০ হলে বট আর সেটা অফার করবে না।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
             OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("পণ্য খুঁজুন") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -185,7 +185,7 @@ fun OrdersScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("অর্ডার", style = MaterialTheme.typography.headlineSmall, color = Crimson)
+            Text("অর্ডার", style = MaterialTheme.typography.headlineSmall, color = Silver)
             Text("অর্ডার কনফার্ম করলে সেই পণ্যের স্টক নিজে থেকে কমে যাবে।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
             Button(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) { Text("নতুন অর্ডার যোগ করুন") }
@@ -311,7 +311,7 @@ fun HistoryScreen(historyRepository: HistoryRepository, scope: CoroutineScope, o
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("ইনবক্স / ইতিহাস", style = MaterialTheme.typography.headlineSmall, color = Crimson)
+            Text("ইনবক্স / ইতিহাস", style = MaterialTheme.typography.headlineSmall, color = Silver)
             Text("অ্যাপ বন্ধ করলেও এই ইতিহাস থাকবে। যেকোনো মেসেজ থেকে অর্ডার বানানো যাবে।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
             OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("মেসেজ খুঁজুন") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -380,7 +380,7 @@ fun ShopInfoScreen(shopRepository: ShopRepository, scope: CoroutineScope) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("দোকানের তথ্য", style = MaterialTheme.typography.headlineSmall, color = Crimson)
+            Text("দোকানের তথ্য", style = MaterialTheme.typography.headlineSmall, color = Silver)
             Text("এখানে যা বদলাবে, বটের উত্তরেও তা বদলে যাবে।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item {

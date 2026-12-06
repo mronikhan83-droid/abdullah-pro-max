@@ -22,14 +22,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
+// JDH Fashion identity: pure black + silver/white, taken from the real JDH logo
+// (silver "JDH FASHION" wordmark in a white circle on black). Crimson is kept only
+// as the error/important-action accent.
 val Crimson = Color(0xFFFF3948)
 val Violet = Color(0xFF8B5CF6)
 val Lime = Color(0xFFC6F432)
-val Dark = Color(0xFF090909)
-val Panel = Color(0xFF171113)
-val PanelSoft = Color(0xFF221A20)
+val Dark = Color(0xFF000000)
+val Panel = Color(0xFF111111)
+val PanelSoft = Color(0xFF1C1C1C)
+val Silver = Color(0xFFD9D9D9)
+val SilverMid = Color(0xFFB8B8B8)
+val SilverDark = Color(0xFF8A8A8A)
 
-val HeaderGradient = Brush.linearGradient(listOf(Crimson, Violet))
+val HeaderGradient = Brush.linearGradient(listOf(Color(0xFFE8E8E8), Color(0xFF9A9A9A), Color(0xFF6E6E6E)))
 val Green = Color(0xFF22C55E)
 val Amber = Color(0xFFF59E0B)
 val Red = Color(0xFFEF4444)
@@ -39,12 +45,12 @@ val MutedBlue = Color(0xFF60A5FA)
 fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Panel),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(24.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, color = Crimson, style = MaterialTheme.typography.titleMedium)
+            Text(title, color = Silver, style = MaterialTheme.typography.titleMedium)
             content()
         }
     }
@@ -96,7 +102,7 @@ fun StatusPill(status: String) {
 fun StatCard(label: String, value: String, accent: Color) {
     Card(
         colors = CardDefaults.cardColors(containerColor = PanelSoft),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(24.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         modifier = Modifier.fillMaxWidth()
     ) {

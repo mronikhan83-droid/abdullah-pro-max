@@ -1,4 +1,4 @@
-# ReplyPilot AI — v1.1.0 (JDH Fashion)
+# ReplyPilot AI — v1.2.0 (JDH Fashion)
 
 A Kotlin + Jetpack Compose notification-listener auto-reply application for WhatsApp, WhatsApp Business, Facebook Messenger, Telegram and TikTok — now with a shop dashboard for JDH Fashion: Products, Orders, History (inbox) and Shop info tabs.
 
@@ -24,6 +24,11 @@ Push to GitHub to run `.github/workflows/build-apk.yml`, or trigger it from Acti
    - API Key: your Gemini API key (starts with `AIza...`). A Gemini key does **not** work on OpenRouter; for OpenRouter use an `sk-or-v1-...` key with `https://openrouter.ai/api/v1/chat/completions` and model `google/gemini-2.5-flash`.
 4. Configure platform and group-chat switches, ignored contacts and reply delay.
 5. Save settings, then enable Master automation.
+
+## v1.2.0 — logo design
+
+- **Real JDH Fashion logo** — the silver "JDH FASHION" wordmark in a white circle on black, cropped from Abdullah's TikTok share-profile screenshot (580×580, downscaled to 384×384), is now the app's identity: embedded as Base64 in `data/LogoData.kt` and shown in a circular frame with a thin silver ring at the top of Home. It is embedded as text, not a binary drawable, because the GitHub snapshot push carries UTF-8 files only. For the same reason the launcher icon could not be changed through this push route — the app keeps its default launcher icon; Abdullah can set the logo as the icon later from Android Studio if he wants.
+- **Black / silver theme** — pure black background (#000000), silver/white text, silver gradient accents, 24dp rounded cards, silver-ringed logo header. Crimson is kept only for errors and important buttons. All v1.1.0 features (Products, Orders, History, Shop, handover, closed hours, Test reply, scroll fixes) are unchanged; the auto-reply path and all DataStore keys are untouched, so saved API key / base URL / model / prompt survive the update.
 
 ## v1.1.0 features
 
