@@ -10,6 +10,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -121,6 +132,31 @@ private fun JdhLogoImage(modifier: Modifier) {
     }
 }
 
+/** v1.3.0: the logo wears a silver ring that slowly pulses outwards and fades,
+ *  on an infinite loop. One animated float drives both scale and alpha. */
+@Composable
+private fun PulsingLogo(modifier: Modifier) {
+    val pulse = rememberInfiniteTransition(label = "logoPulse")
+    val ringScale by pulse.animateFloat(
+        initialValue = 1f, targetValue = 1.22f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "ringScale"
+    )
+    val ringAlpha by pulse.animateFloat(
+        initialValue = 0.8f, targetValue = 0f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "ringAlpha"
+    )
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(76.dp)
+                .graphicsLayer { scaleX = ringScale; scaleY = ringScale }
+                .border(2.dp, Silver.copy(alpha = ringAlpha), CircleShape)
+        )
+        JdhLogoImage(Modifier.size(76.dp))
+    }
+}
+
 private data class TabItem(val title: String, val icon: ImageVector)
 
 @Composable
@@ -151,7 +187,7 @@ private fun ReplyPilotDashboard(
                     .padding(20.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    JdhLogoImage(Modifier.size(76.dp))
+                    PulsingLogo(Modifier.size(92.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("JDH Fashion", style = MaterialTheme.typography.headlineLarge, color = Color.White)
                         Text("ReplyPilot · AI অটো-রিপ্লাই এজেন্ট", style = MaterialTheme.typography.bodyMedium, color = SilverMid)
@@ -159,15 +195,24 @@ private fun ReplyPilotDashboard(
                 }
             }
             Box(modifier = Modifier.weight(1f)) {
-                when (tab) {
-                    0 -> HomeTab(repository, shopRepository, historyRepository, ordersRepository)
-                    1 -> ProductsScreen(shopRepository, scope)
-                    2 -> OrdersScreen(ordersRepository, shopRepository, scope, orderPrefill) { orderPrefill = null }
-                    3 -> HistoryScreen(historyRepository, scope) { entry ->
-                        orderPrefill = entry
-                        tab = 2
+                // v1.3.0: tabs cross-fade instead of snapping. AnimatedContent keeps
+                // only the two screens involved alive for 250ms; the scroll-hang fixes
+                // (lazy lists, capped log, IO flows) are untouched.
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = { fadeIn(animationSpec = tween(250)) togetherWith fadeOut(animationSpec = tween(200)) },
+                    label = "tabSwitch"
+                ) { target ->
+                    when (target) {
+                        0 -> HomeTab(repository, shopRepository, historyRepository, ordersRepository)
+                        1 -> ProductsScreen(shopRepository, scope)
+                        2 -> OrdersScreen(ordersRepository, shopRepository, scope, orderPrefill) { orderPrefill = null }
+                        3 -> HistoryScreen(historyRepository, scope) { entry ->
+                            orderPrefill = entry
+                            tab = 2
+                        }
+                        else -> ShopInfoScreen(shopRepository, scope)
                     }
-                    4 -> ShopInfoScreen(shopRepository, scope)
                 }
             }
             NavigationBar(containerColor = Panel) {
@@ -330,7 +375,7 @@ private fun HomeTab(
                 if (testResult.isNotBlank()) Text(testResult, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        item { Text("ReplyPilot AI · v1.2.0 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+        item { Text("ReplyPilot AI · v1.3.0 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
         item { Spacer(Modifier.height(8.dp)) }
     }
 }

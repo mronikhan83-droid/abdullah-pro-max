@@ -1,6 +1,19 @@
 package com.replypilot.ai.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,10 +29,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 
 // JDH Fashion identity: pure black + silver/white, taken from the real JDH logo
@@ -69,29 +86,36 @@ fun ConfigField(label: String, value: String, onChange: (String) -> Unit) {
     OutlinedTextField(value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth())
 }
 
-/** Small coloured status pill. Green = Sent, amber = Handover, red = Error, blue = Closed. */
+/** Small coloured status pill. Green = Sent, amber = Handover, red = Error, blue = Closed, grey = Skipped. */
 @Composable
 fun StatusPill(status: String) {
-    val color = when (status) {
+    val targetColor = when (status) {
         "SENT" -> Green
         "HANDOVER" -> Amber
         "ERROR" -> Red
         "CLOSED" -> MutedBlue
+        "SKIPPED" -> SilverDark
         "CONFIRMED" -> Green
         "DELIVERED" -> MutedBlue
         "CANCELLED" -> Red
         else -> Color.Gray
     }
+    // v1.3.0: the pill colour animates when the status changes instead of snapping.
+    val color by animateColorAsState(targetValue = targetColor, animationSpec = tween(400), label = "pillColor")
     val label = when (status) {
         "SENT" -> "Sent"
         "HANDOVER" -> "Handover"
         "ERROR" -> "Error"
         "CLOSED" -> "Closed"
+        "SKIPPED" -> "Skipped"
         "NEW" -> "New"
         else -> status
     }
     Box(
-        modifier = Modifier.background(color, RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+        modifier = Modifier
+            .background(color, RoundedCornerShape(20.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .animateContentSize(),
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall)
@@ -100,15 +124,39 @@ fun StatusPill(status: String) {
 
 @Composable
 fun StatCard(label: String, value: String, accent: Color) {
+    // v1.3.0: a slow silver shimmer sweeps across the card, and pressing it springs
+    // slightly smaller and back. Both are cheap (one infinite float + one press float).
+    val shimmer = rememberInfiniteTransition(label = "statShimmer")
+    val shift by shimmer.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(3500, easing = LinearEasing), RepeatMode.Restart),
+        label = "shimmerShift"
+    )
+    val shimmerBrush = Brush.linearGradient(
+        colors = listOf(PanelSoft, Color(0xFF2E2E2E), PanelSoft),
+        start = Offset(shift * 500f - 250f, 0f),
+        end = Offset(shift * 500f + 150f, 0f)
+    )
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = 0.5f, stiffness = 400f),
+        label = "statPress"
+    )
     Card(
         colors = CardDefaults.cardColors(containerColor = PanelSoft),
         shape = RoundedCornerShape(24.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-        modifier = Modifier.fillMaxWidth()
+        onClick = {},
+        interactionSource = interactionSource,
+        modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(value, style = MaterialTheme.typography.headlineMedium, color = accent)
-            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.background(shimmerBrush)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(value, style = MaterialTheme.typography.headlineMedium, color = accent)
+                Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

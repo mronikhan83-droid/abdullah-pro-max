@@ -1,4 +1,4 @@
-# ReplyPilot AI — v1.2.0 (JDH Fashion)
+# ReplyPilot AI — v1.3.0 (JDH Fashion)
 
 A Kotlin + Jetpack Compose notification-listener auto-reply application for WhatsApp, WhatsApp Business, Facebook Messenger, Telegram and TikTok — now with a shop dashboard for JDH Fashion: Products, Orders, History (inbox) and Shop info tabs.
 
@@ -24,6 +24,21 @@ Push to GitHub to run `.github/workflows/build-apk.yml`, or trigger it from Acti
    - API Key: your Gemini API key (starts with `AIza...`). A Gemini key does **not** work on OpenRouter; for OpenRouter use an `sk-or-v1-...` key with `https://openrouter.ai/api/v1/chat/completions` and model `google/gemini-2.5-flash`.
 4. Configure platform and group-chat switches, ignored contacts and reply delay.
 5. Save settings, then enable Master automation.
+
+## v1.3.0 — auto-reply fix (grouped messages) + advanced graphics
+
+**Root causes, proved from code.** v1.2.0 worked in Test reply but real TikTok messages got no reply and left zero trace:
+- The service returned **silently** (no log, no History) whenever Master was off, the platform was off, the notification was a group summary, it had no inline-reply action, or the title/text was blank. The first log line only appeared at "generating reply".
+- Grouped / MessagingStyle notifications (e.g. 6 identical TikTok messages shown as 3 rows + "+3") often have a **blank `EXTRA_TEXT`** — the real text lives in `EXTRA_MESSAGES`, `EXTRA_TEXT_LINES`, `EXTRA_BIG_TEXT` or `EXTRA_SUMMARY_TEXT`. v1.2.0 only read `EXTRA_TEXT`, so grouped messages were dropped.
+- Handover keywords were matched as **substrings**, so the short keyword "কল" falsely matched inside "সকাল", "বিকাল" etc. and those messages got no reply.
+
+**Fixes:**
+- **No silent returns:** every skipped notification is logged to the live feed AND saved in History with status **SKIPPED** and the reason (Master off, platform off, group summary with no reply action, empty text, group mode blocked, ignored contact, duplicate within 30s, 4s cooldown). The only silent return left is for packages that are not supported at all.
+- **Grouped messages:** the service now extracts the message from `EXTRA_TEXT`, then `EXTRA_MESSAGES` (last message, sender included), then `EXTRA_TEXT_LINES`, `EXTRA_BIG_TEXT`, `EXTRA_SUMMARY_TEXT`. A group summary is processed if it carries an inline-reply action; otherwise it is logged as "group summary, no reply action".
+- **Handover word match:** single-word keywords match whole words only (text split on non-letters/digits), multi-word phrases ("ফোনে কথা") still match as substrings. "সকাল" no longer triggers "কল".
+- Dedupe (30s), 4s cooldown, group mention-only, ignored contacts, reply delay, closed hours and the effective prompt are unchanged. API key / model / base URL handling and all DataStore keys are untouched.
+
+**Advanced graphics (built-ins only):** the JDH logo on Home now wears a silver ring that slowly pulses outwards and fades; stat cards have a slow silver shimmer sweep and a springy press (scale 0.96 on press); bottom-nav tabs cross-fade; status pills animate their colour when the status changes. Black/silver JDH theme and all scroll-hang fixes are kept.
 
 ## v1.2.0 — logo design
 
