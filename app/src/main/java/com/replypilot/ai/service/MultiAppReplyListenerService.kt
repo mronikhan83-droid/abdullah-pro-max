@@ -78,7 +78,7 @@ class MultiAppReplyListenerService : NotificationListenerService() {
         return try {
             val intent = Intent()
             val bundle = Bundle().apply { putCharSequence(remoteInputs[0].resultKey, reply) }
-            RemoteInput.addResultsToIntent(remoteInputs, intent, bundle)
+            RemoteInput.addResultsToIntent(remoteInputs.toTypedArray(), intent, bundle)
             replyAction.actionIntent.send(this, 0, intent)
             true
         } catch (e: PendingIntent.CanceledException) {

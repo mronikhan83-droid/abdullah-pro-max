@@ -1,9 +1,8 @@
 package com.replypilot.ai.data
 
 import android.content.Context
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.preferencesDataStore
-import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.*
+import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -34,7 +33,7 @@ class OrdersRepository(private val context: Context) {
         val orders = stringPreferencesKey("orders_json")
     }
 
-    val orders: Flow<List<OrderEntry>> = context.ordersStore.data.map { prefs ->
+    val orders: Flow<List<OrderEntry>> = context.ordersStore.data.map { prefs: Preferences ->
         val raw = prefs[Keys.orders].orEmpty()
         if (raw.isBlank()) emptyList() else parse(raw)
     }
@@ -42,19 +41,19 @@ class OrdersRepository(private val context: Context) {
     suspend fun add(order: OrderEntry) {
         val current = orders.first()
         val updated = (listOf(order) + current).take(200)
-        context.ordersStore.edit { prefs -> prefs[Keys.orders] = toJson(updated) }
+        context.ordersStore.edit { prefs: MutablePreferences -> prefs[Keys.orders] = toJson(updated) }
     }
 
     suspend fun update(order: OrderEntry) {
         val current = orders.first()
-        context.ordersStore.edit { prefs ->
+        context.ordersStore.edit { prefs: MutablePreferences ->
             prefs[Keys.orders] = toJson(current.map { if (it.id == order.id) order else it })
         }
     }
 
     suspend fun delete(id: String) {
         val current = orders.first()
-        context.ordersStore.edit { prefs ->
+        context.ordersStore.edit { prefs: MutablePreferences ->
             prefs[Keys.orders] = toJson(current.filter { it.id != id })
         }
     }

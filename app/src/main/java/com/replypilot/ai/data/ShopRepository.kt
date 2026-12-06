@@ -1,9 +1,8 @@
 package com.replypilot.ai.data
 
 import android.content.Context
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.preferencesDataStore
-import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.*
+import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -46,12 +45,12 @@ class ShopRepository(private val context: Context) {
         val shop = stringPreferencesKey("shop_json")
     }
 
-    val products: Flow<List<Product>> = context.shopStore.data.map { prefs ->
+    val products: Flow<List<Product>> = context.shopStore.data.map { prefs: Preferences ->
         val raw = prefs[Keys.products].orEmpty()
         if (raw.isBlank()) defaultProducts() else parseProducts(raw)
     }
 
-    val shopInfo: Flow<ShopInfo> = context.shopStore.data.map { prefs ->
+    val shopInfo: Flow<ShopInfo> = context.shopStore.data.map { prefs: Preferences ->
         val raw = prefs[Keys.shop].orEmpty()
         if (raw.isBlank()) ShopInfo() else parseShopInfo(raw)
     }
@@ -60,11 +59,11 @@ class ShopRepository(private val context: Context) {
     suspend fun currentShopInfo(): ShopInfo = shopInfo.first()
 
     suspend fun saveProducts(list: List<Product>) {
-        context.shopStore.edit { prefs -> prefs[Keys.products] = productsToJson(list) }
+        context.shopStore.edit { prefs: MutablePreferences -> prefs[Keys.products] = productsToJson(list) }
     }
 
     suspend fun saveShopInfo(info: ShopInfo) {
-        context.shopStore.edit { prefs -> prefs[Keys.shop] = shopInfoToJson(info) }
+        context.shopStore.edit { prefs: MutablePreferences -> prefs[Keys.shop] = shopInfoToJson(info) }
     }
 
     suspend fun addProduct(product: Product) {

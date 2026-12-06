@@ -1,9 +1,8 @@
 package com.replypilot.ai.data
 
 import android.content.Context
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.preferencesDataStore
-import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.*
+import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -29,7 +28,7 @@ class HistoryRepository(private val context: Context) {
         val entries = stringPreferencesKey("history_json")
     }
 
-    val entries: Flow<List<HistoryEntry>> = context.historyStore.data.map { prefs ->
+    val entries: Flow<List<HistoryEntry>> = context.historyStore.data.map { prefs: Preferences ->
         val raw = prefs[Keys.entries].orEmpty()
         if (raw.isBlank()) emptyList() else parse(raw)
     }
@@ -37,11 +36,11 @@ class HistoryRepository(private val context: Context) {
     suspend fun add(entry: HistoryEntry) {
         val current = entries.first()
         val updated = (listOf(entry) + current).take(MAX_ENTRIES)
-        context.historyStore.edit { prefs -> prefs[Keys.entries] = toJson(updated) }
+        context.historyStore.edit { prefs: MutablePreferences -> prefs[Keys.entries] = toJson(updated) }
     }
 
     suspend fun clear() {
-        context.historyStore.edit { prefs -> prefs[Keys.entries] = "[]" }
+        context.historyStore.edit { prefs: MutablePreferences -> prefs[Keys.entries] = "[]" }
     }
 
     private fun parse(raw: String): List<HistoryEntry> {
