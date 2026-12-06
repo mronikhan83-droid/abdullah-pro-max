@@ -368,6 +368,7 @@ fun ShopInfoScreen(shopRepository: ShopRepository, scope: CoroutineScope) {
     val shopInfo by shopRepository.shopInfo.collectAsState(initial = ShopInfo())
     var draft by remember { mutableStateOf(shopInfo) }
     var draftDirty by remember { mutableStateOf(false) }
+    var saveMessage by remember { mutableStateOf("") }
     fun setDraft(next: ShopInfo) { draft = next; draftDirty = true }
     // Initialise only until the user starts editing; re-applying on every
     // emission reset the form while typing.
