@@ -53,6 +53,16 @@ val SilverMid = Color(0xFFB8B8B8)
 val SilverDark = Color(0xFF8A8A8A)
 
 val HeaderGradient = Brush.linearGradient(listOf(Color(0xFFE8E8E8), Color(0xFF9A9A9A), Color(0xFF6E6E6E)))
+/** v1.3.1: diagonal silver-on-black gradient for premium cards (header + stats). */
+val CardGradient = Brush.linearGradient(
+    listOf(Color(0xFF262626), Color(0xFF141414), Color(0xFF0A0A0A)),
+    start = Offset(0f, 0f), end = Offset(500f, 500f)
+)
+/** v1.3.1: soft silver glow that fades outwards, used behind the logo. */
+val LogoGlow = Brush.radialGradient(
+    listOf(Color(0xFFD9D9D9).copy(alpha = 0.22f), Color.Transparent),
+    radius = 220f
+)
 val Green = Color(0xFF22C55E)
 val Amber = Color(0xFFF59E0B)
 val Red = Color(0xFFEF4444)
@@ -145,15 +155,17 @@ fun StatCard(label: String, value: String, accent: Color) {
         label = "statPress"
     )
     Card(
-        colors = CardDefaults.cardColors(containerColor = PanelSoft),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
         shape = RoundedCornerShape(24.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Silver.copy(alpha = 0.18f)),
         onClick = {},
         interactionSource = interactionSource,
         modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }
     ) {
-        Box(Modifier.background(shimmerBrush)) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // v1.3.1: diagonal silver gradient under the slow shimmer sweep.
+        Box(Modifier.background(CardGradient).background(shimmerBrush)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(value, style = MaterialTheme.typography.headlineMedium, color = accent)
                 Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

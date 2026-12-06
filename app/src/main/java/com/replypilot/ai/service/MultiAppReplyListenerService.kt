@@ -8,9 +8,11 @@ import android.content.Intent
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.replypilot.ai.data.AppSettings
 import com.replypilot.ai.data.GENERIC_SYSTEM_PROMPT
 import com.replypilot.ai.data.HistoryEntry
 import com.replypilot.ai.data.HistoryRepository
+import com.replypilot.ai.data.ListenerStatusRepository
 import com.replypilot.ai.data.SettingsRepository
 import com.replypilot.ai.data.ShopRepository
 import com.replypilot.ai.data.buildEffectivePrompt
@@ -27,14 +29,25 @@ import java.util.Locale
 object ActivityFeed {
     private val lock = Any()
     private val entries = ArrayDeque<String>()
-    @Volatile var listener: ((List<String>) -> Unit)? = null
+    // v1.3.1: several screens can listen at once (Home AND History). The old
+    // single `listener` var meant only the History tab ever saw the log, and only
+    // while that tab was open — Home showed nothing, so "Service error" and skip
+    // lines were invisible on the phone. Listeners are invoked synchronously, so
+    // each one must post to the main thread itself (as the screens do).
+    private val listeners = mutableSetOf<(List<String>) -> Unit>()
+    fun addListener(listener: (List<String>) -> Unit) {
+        synchronized(lock) { listeners.add(listener) }
+    }
+    fun removeListener(listener: (List<String>) -> Unit) {
+        synchronized(lock) { listeners.remove(listener) }
+    }
     fun add(message: String) {
-        val snapshot = synchronized(lock) {
+        val (snapshot, currentListeners) = synchronized(lock) {
             entries.addFirst("[${SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())}] $message")
             while (entries.size > 100) entries.removeLast()
-            entries.toList()
+            entries.toList() to listeners.toList()
         }
-        listener?.invoke(snapshot)
+        currentListeners.forEach { it(snapshot) }
     }
     fun snapshot(): List<String> = synchronized(lock) { entries.toList() }
 }
@@ -45,6 +58,7 @@ class MultiAppReplyListenerService : NotificationListenerService() {
     private lateinit var settingsRepository: SettingsRepository
     private lateinit var shopRepository: ShopRepository
     private lateinit var historyRepository: HistoryRepository
+    private lateinit var listenerStatusRepository: ListenerStatusRepository
     private val aiClient = AiReplyClient()
     private val dedupe = LinkedHashMap<String, Long>()
     private val threadCooldown = mutableMapOf<String, Long>()
@@ -55,6 +69,7 @@ class MultiAppReplyListenerService : NotificationListenerService() {
         settingsRepository = SettingsRepository(applicationContext)
         shopRepository = ShopRepository(applicationContext)
         historyRepository = HistoryRepository(applicationContext)
+        listenerStatusRepository = ListenerStatusRepository(applicationContext)
     }
 
     override fun onDestroy() {
@@ -62,10 +77,46 @@ class MultiAppReplyListenerService : NotificationListenerService() {
         super.onDestroy()
     }
 
+    /**
+     * v1.3.1: the system calls these when the listener actually binds / unbinds.
+     * On Xiaomi/MIUI the binding often dies after an app update while the settings
+     * screen still shows "Enabled" — persisting the real state makes that visible
+     * on Home instead of leaving an empty History with no explanation.
+     */
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        scope.launch {
+            try {
+                listenerStatusRepository.setConnected(true)
+                ActivityFeed.add("Listener connected — ready to read notifications")
+            } catch (e: Exception) {
+                ActivityFeed.add("Listener status save failed: ${e.message}")
+            }
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        scope.launch {
+            try {
+                listenerStatusRepository.setConnected(false)
+                ActivityFeed.add("Listener disconnected — toggle notification access OFF then ON, then restart the phone")
+            } catch (e: Exception) {
+                ActivityFeed.add("Listener status save failed: ${e.message}")
+            }
+        }
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (!::settingsRepository.isInitialized) return
         scope.launch {
             try {
+                // v1.3.1: record EVERY posted notification (any package) before any
+                // filtering. If a TikTok message arrives but this never changes, the
+                // listener binding is dead — no reply code ever ran.
+                if (::listenerStatusRepository.isInitialized) {
+                    try { listenerStatusRepository.recordSeen(sbn.packageName) } catch (e: Exception) { /* status is diagnostic only */ }
+                }
                 processNotification(sbn)
             } catch (e: Exception) {
                 ActivityFeed.add("Service error: ${e.message ?: e.javaClass.simpleName}")
@@ -183,7 +234,16 @@ class MultiAppReplyListenerService : NotificationListenerService() {
 
     private suspend fun processNotification(sbn: StatusBarNotification) {
         val platform = SupportedPlatform.fromPackage(sbn.packageName) ?: return
-        val settings = settingsRepository.settings.first()
+        // v1.3.1: the settings flow now .catch-es to defaults, but never let an
+        // unreadable settings store kill the notification silently — fall back to
+        // defaults and say so in the (now visible) log instead of dying before
+        // any skip/History entry, which is exactly the empty-History symptom.
+        val settings = try {
+            settingsRepository.settings.first()
+        } catch (e: Exception) {
+            ActivityFeed.add("${platform.displayName} · Settings unreadable (${e.message ?: e.javaClass.simpleName}) — using defaults, Master OFF")
+            AppSettings()
+        }
         val notification = sbn.notification
         if (notification == null) {
             ActivityFeed.add("${platform.displayName} · Skipped: empty notification (no content)")

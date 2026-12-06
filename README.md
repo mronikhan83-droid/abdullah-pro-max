@@ -1,4 +1,4 @@
-# ReplyPilot AI — v1.3.0 (JDH Fashion)
+# ReplyPilot AI — v1.3.1 (JDH Fashion)
 
 A Kotlin + Jetpack Compose notification-listener auto-reply application for WhatsApp, WhatsApp Business, Facebook Messenger, Telegram and TikTok — now with a shop dashboard for JDH Fashion: Products, Orders, History (inbox) and Shop info tabs.
 
@@ -24,6 +24,23 @@ Push to GitHub to run `.github/workflows/build-apk.yml`, or trigger it from Acti
    - API Key: your Gemini API key (starts with `AIza...`). A Gemini key does **not** work on OpenRouter; for OpenRouter use an `sk-or-v1-...` key with `https://openrouter.ai/api/v1/chat/completions` and model `google/gemini-2.5-flash`.
 4. Configure platform and group-chat switches, ignored contacts and reply delay.
 5. Save settings, then enable Master automation.
+
+## v1.3.1 — diagnostics + resilience (listener binding)
+
+**New diagnosis, proved from code + phone evidence.** v1.3.0 fixed grouped messages, but a real TikTok message still got no reply and History stayed completely empty — not even a SKIPPED entry, even though v1.3.0 saves one for every dropped notification. Test reply still worked, so the AI config is fine. An empty History after a real message means `processNotification()` either never ran (the listener binding is dead) or threw before any skip/log:
+- **The live log was invisible.** `ActivityFeed` had a single `listener` slot and only the History tab ever subscribed to it — Home never did. So "Service error", "History save failed" and skip lines could not be seen while the owner was on Home staring at all-zero stats. The log is also in-memory only, so it is empty after a restart.
+- **The Android switch lies on MIUI.** Notification access can still show "Enabled" while the binding died after an app update (very common on Xiaomi) — the service then receives nothing at all.
+- **A corrupt settings store could kill the service silently.** `settingsRepository.settings.first()` throws on a corrupt DataStore file; the error only went to the invisible `ActivityFeed`.
+
+**Fixes:**
+- **Visible diagnostics:** the live log is now shown on Home too (capped at 30 lines, cheap single-Text rows with stable keys — scroll-hang fixes kept). `ActivityFeed` now supports several listeners, so Home and History both subscribe.
+- **Listener status card on Home:** shows whether the service is really connected (`onListenerConnected()` / `onListenerDisconnected()` persisted to a small `replypilot_listener` DataStore), when it connected/disconnected, the last notification the service saw (time + package + total count, recorded for EVERY posted notification before any filtering), plus "Open settings", "Refresh status" and a "ব্যাটারি সেভিং বন্ধ করুন" button (battery-optimisation exemption, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) with a Bengali note: on Xiaomi, toggle notification access OFF then ON after an update and keep Autostart on. If a message arrives but "last notification seen" never changes, the binding is dead.
+- **Resilience:** `SettingsRepository.settings` now `.catch { emit(AppSettings()) }`, and `processNotification()` falls back to defaults with a visible log line instead of dying. History-save failures still surface in the now-visible live log.
+- Unchanged: no foreground service, and the reply path, dedupe, cooldown, handover, closed hours, effective prompt, `AiReplyClient` and all DataStore keys are untouched. Saved API key / model / base URL / prompt survive the update.
+
+**Premium graphics (v1.3.1, built-ins only):** the header card now has a diagonal silver gradient, a larger 96dp logo with a soft silver glow shadow, a faint static outer ring plus the pulsing ring, generous spacing and a letter-spaced title; stat cards have a diagonal gradient, a thin silver border and the shimmer sweep with springy press; bottom-nav tabs now slide gently as well as cross-fading; status pills already animate their colour. Black/silver JDH theme and all scroll-hang fixes (lazy lists with keys, capped log, IO flows) are kept.
+
+**If auto-reply still fails after installing v1.3.1:** (1) toggle Notification access OFF then ON, restart the phone; (2) check the Listener status card — it must say Connected, and "last notification seen" must update when a message arrives; (3) Master ON + Save Settings; (4) send ONE new TikTok message and read History + the live log — it must show SENT, or SKIPPED with a reason.
 
 ## v1.3.0 — auto-reply fix (grouped messages) + advanced graphics
 

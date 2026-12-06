@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
 import com.replypilot.ai.model.SupportedPlatform
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 private val Context.replyPilotStore by preferencesDataStore(name = "replypilot_settings")
@@ -76,6 +77,12 @@ class SettingsRepository(private val context: Context) {
             replyDelayMs = p[Keys.delay] ?: 2500L,
             ignoredContactsCsv = p[Keys.ignored] ?: ""
         )
+    }.catch {
+        // v1.3.1: a corrupt/unreadable settings file must not silently kill
+        // processNotification() (its .first() would throw before any skip or
+        // History entry). Fall back to defaults — Master OFF — which the service
+        // then logs visibly as a SKIPPED entry instead of dying with no trace.
+        emit(AppSettings())
     }
 
     suspend fun update(transform: (AppSettings) -> AppSettings) {

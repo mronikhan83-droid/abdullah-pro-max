@@ -3,6 +3,7 @@ package com.replypilot.ai.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -19,6 +20,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -56,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -66,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -74,9 +79,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.replypilot.ai.data.AppSettings
 import com.replypilot.ai.data.GENERIC_SYSTEM_PROMPT
+import com.replypilot.ai.data.ListenerStatus
+import com.replypilot.ai.data.ListenerStatusRepository
 import com.replypilot.ai.data.LogoData
 import com.replypilot.ai.data.HistoryEntry
 import com.replypilot.ai.data.HistoryRepository
@@ -84,6 +92,7 @@ import com.replypilot.ai.data.OrdersRepository
 import com.replypilot.ai.data.SettingsRepository
 import com.replypilot.ai.data.ShopRepository
 import com.replypilot.ai.data.buildEffectivePrompt
+import com.replypilot.ai.service.ActivityFeed
 import com.replypilot.ai.model.SupportedPlatform
 import com.replypilot.ai.network.AiReplyClient
 import kotlinx.coroutines.launch
@@ -95,6 +104,7 @@ class MainActivity : ComponentActivity() {
         val shopRepository = ShopRepository(applicationContext)
         val historyRepository = HistoryRepository(applicationContext)
         val ordersRepository = OrdersRepository(applicationContext)
+        val listenerStatusRepository = ListenerStatusRepository(applicationContext)
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
@@ -103,7 +113,7 @@ class MainActivity : ComponentActivity() {
                     onSurfaceVariant = SilverDark, error = Red
                 )
             ) {
-                ReplyPilotDashboard(repository, shopRepository, historyRepository, ordersRepository)
+                ReplyPilotDashboard(repository, shopRepository, historyRepository, ordersRepository, listenerStatusRepository)
             }
         }
     }
@@ -132,8 +142,9 @@ private fun JdhLogoImage(modifier: Modifier) {
     }
 }
 
-/** v1.3.0: the logo wears a silver ring that slowly pulses outwards and fades,
- *  on an infinite loop. One animated float drives both scale and alpha. */
+/** v1.3.1: bigger logo (96dp) with a soft silver glow shadow and a faint static
+ *  outer ring, on top of the slow pulsing ring. One animated float drives the
+ *  pulse scale + alpha. */
 @Composable
 private fun PulsingLogo(modifier: Modifier) {
     val pulse = rememberInfiniteTransition(label = "logoPulse")
@@ -148,12 +159,22 @@ private fun PulsingLogo(modifier: Modifier) {
         label = "ringAlpha"
     )
     Box(modifier, contentAlignment = Alignment.Center) {
+        // Soft glow halo behind the logo.
         Box(
-            Modifier.size(76.dp)
+            Modifier.size(96.dp)
+                .background(LogoGlow, CircleShape)
+        )
+        // Faint static outer ring.
+        Box(Modifier.size(104.dp).border(1.dp, Silver.copy(alpha = 0.25f), CircleShape))
+        Box(
+            Modifier.size(96.dp)
                 .graphicsLayer { scaleX = ringScale; scaleY = ringScale }
                 .border(2.dp, Silver.copy(alpha = ringAlpha), CircleShape)
         )
-        JdhLogoImage(Modifier.size(76.dp))
+        // Silver drop-shadow glow around the (remembered, decoded-once) logo.
+        Box(Modifier.size(96.dp).shadow(28.dp, CircleShape, spotColor = Silver.copy(alpha = 0.55f), ambientColor = Silver.copy(alpha = 0.2f))) {
+            JdhLogoImage(Modifier.size(96.dp))
+        }
     }
 }
 
@@ -164,7 +185,8 @@ private fun ReplyPilotDashboard(
     repository: SettingsRepository,
     shopRepository: ShopRepository,
     historyRepository: HistoryRepository,
-    ordersRepository: OrdersRepository
+    ordersRepository: OrdersRepository,
+    listenerStatusRepository: ListenerStatusRepository
 ) {
     val scope = rememberCoroutineScope()
     var tab by remember { mutableStateOf(0) }
@@ -179,32 +201,38 @@ private fun ReplyPilotDashboard(
 
     Surface(modifier = Modifier.fillMaxSize(), color = Dark) {
         Column(modifier = Modifier.fillMaxSize()) {
+            // v1.3.1: premium header — diagonal silver gradient, larger glowing
+            // logo, generous spacing, letter-spaced title.
             Box(
                 modifier = Modifier.fillMaxWidth().padding(16.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Panel)
-                    .border(1.dp, SilverDark, RoundedCornerShape(24.dp))
-                    .padding(20.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(CardGradient)
+                    .border(1.dp, Silver.copy(alpha = 0.22f), RoundedCornerShape(28.dp))
+                    .padding(24.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    PulsingLogo(Modifier.size(92.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("JDH Fashion", style = MaterialTheme.typography.headlineLarge, color = Color.White)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    PulsingLogo(Modifier.size(120.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("JDH Fashion", style = MaterialTheme.typography.headlineLarge.copy(letterSpacing = 1.5.sp), color = Color.White)
                         Text("ReplyPilot · AI অটো-রিপ্লাই এজেন্ট", style = MaterialTheme.typography.bodyMedium, color = SilverMid)
                     }
                 }
             }
             Box(modifier = Modifier.weight(1f)) {
-                // v1.3.0: tabs cross-fade instead of snapping. AnimatedContent keeps
-                // only the two screens involved alive for 250ms; the scroll-hang fixes
-                // (lazy lists, capped log, IO flows) are untouched.
+                // v1.3.1: tabs cross-fade AND slide gently instead of snapping.
+                // AnimatedContent keeps only the two screens involved alive for
+                // 300ms; the scroll-hang fixes (lazy lists, capped log, IO flows)
+                // are untouched.
                 AnimatedContent(
                     targetState = tab,
-                    transitionSpec = { fadeIn(animationSpec = tween(250)) togetherWith fadeOut(animationSpec = tween(200)) },
+                    transitionSpec = {
+                        (fadeIn(animationSpec = tween(300)) + slideInHorizontally(animationSpec = tween(300)) { it / 10 }) togetherWith
+                            (fadeOut(animationSpec = tween(200)) + slideOutHorizontally(animationSpec = tween(200)) { -it / 10 })
+                    },
                     label = "tabSwitch"
                 ) { target ->
                     when (target) {
-                        0 -> HomeTab(repository, shopRepository, historyRepository, ordersRepository)
+                        0 -> HomeTab(repository, shopRepository, historyRepository, ordersRepository, listenerStatusRepository)
                         1 -> ProductsScreen(shopRepository, scope)
                         2 -> OrdersScreen(ordersRepository, shopRepository, scope, orderPrefill) { orderPrefill = null }
                         3 -> HistoryScreen(historyRepository, scope) { entry ->
@@ -234,12 +262,24 @@ private fun HomeTab(
     repository: SettingsRepository,
     shopRepository: ShopRepository,
     historyRepository: HistoryRepository,
-    ordersRepository: OrdersRepository
+    ordersRepository: OrdersRepository,
+    listenerStatusRepository: ListenerStatusRepository
 ) {
     val scope = rememberCoroutineScope()
     val settings by repository.settings.collectAsState(initial = AppSettings())
     val history by historyRepository.entries.collectAsState(initial = emptyList())
     val orders by ordersRepository.orders.collectAsState(initial = emptyList())
+    val listenerStatus by listenerStatusRepository.status.collectAsState(initial = ListenerStatus())
+    // v1.3.1: Home now subscribes to the live log too — before, only the History
+    // tab did, so "Service error" / skip lines were invisible while the owner was
+    // on Home staring at all-zero stats. ActivityFeed supports several listeners.
+    var logLines by remember { mutableStateOf(ActivityFeed.snapshot()) }
+    var logVisible by remember { mutableStateOf(30) }
+    DisposableEffect(Unit) {
+        val feedListener: (List<String>) -> Unit = { snapshot -> scope.launch { logLines = snapshot } }
+        ActivityFeed.addListener(feedListener)
+        onDispose { ActivityFeed.removeListener(feedListener) }
+    }
     var draft by remember { mutableStateOf(settings) }
     var draftDirty by remember { mutableStateOf(false) }
     fun setDraft(next: AppSettings) { draft = next; draftDirty = true }
@@ -284,6 +324,49 @@ private fun HomeTab(
                     Box(Modifier.weight(1f)) { StatCard("ভুল", todayErrors.toString(), Red) }
                     Box(Modifier.weight(1f)) { StatCard("নতুন অর্ডার", newOrders.toString(), Amber) }
                 }
+            }
+        }
+        item {
+            // v1.3.1: LISTENER STATUS — proves whether the service is actually
+            // alive. The Android switch can show "Enabled" while the binding is
+            // dead (MIUI after an update); then no notification ever reaches the
+            // service and History stays empty. If a message arrives but "শেষ
+            // নোটিফিকেশন" never changes, the binding is dead: toggle access
+            // OFF then ON and restart the phone.
+            SectionCard("LISTENER STATUS") {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text("লিসেনার সংযুক্ত")
+                        Text(
+                            if (listenerStatus.connected) "Connected${if (listenerStatus.connectedAtMillis > 0L) " · ${formatTime(listenerStatus.connectedAtMillis)}" else ""}" else "Disconnected${if (listenerStatus.disconnectedAtMillis > 0L) " · ${formatTime(listenerStatus.disconnectedAtMillis)}" else ""}",
+                            color = if (listenerStatus.connected) Green else Red,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Button(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Open settings") }
+                }
+                Text(
+                    if (listenerStatus.lastSeenMillis > 0L) "শেষ নোটিফিকেশন: ${formatTime(listenerStatus.lastSeenMillis)} · ${listenerStatus.lastSeenPackage} · মোট ${listenerStatus.seenCount}টি"
+                    else "এখনো কোনো নোটিফিকেশন আসেনি",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!listenerStatus.connected) {
+                    Text("লিসেনার বন্ধ আছে — Notification access OFF করে আবার ON করুন, তারপর ফোন রিস্টার্ট করুন।", color = Red, style = MaterialTheme.typography.bodySmall)
+                } else if (listenerStatus.lastSeenMillis == 0L) {
+                    Text("লিসেনার চালু আছে, কিন্তু এখনো কোনো নোটিফিকেশন পায়নি — একটা মেসেজ পাঠিয়ে দেখুন।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(
+                    onClick = {
+                        try {
+                            context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
+                        } catch (e: Exception) {
+                            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("ব্যাটারি সেভিং বন্ধ করুন") }
+                OutlinedButton(onClick = { refreshListenerStatus() }, modifier = Modifier.fillMaxWidth()) { Text("Refresh status") }
+                Text("Xiaomi-তে আপডেটের পর লিসেনার অনেক সময় বন্ধ হয়ে যায় — Notification access OFF/ON করুন, অ্যাপকে ব্যাকগ্রাউন্ডে চলতে দিন (Autostart অন রাখুন)।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         item {
@@ -375,7 +458,25 @@ private fun HomeTab(
                 if (testResult.isNotBlank()) Text(testResult, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        item { Text("ReplyPilot AI · v1.3.0 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+        item {
+            // v1.3.1: the live log on Home too (capped at 30, cheap single-Text
+            // rows with stable keys — the scroll-hang fixes are kept). If a real
+            // message arrives and nothing appears here, the listener never saw it.
+            SectionCard("লাইভ লগ") {
+                Text("সর্বশেষ ${logLines.size}টি ঘটনা — ৩০টি করে দেখানো হচ্ছে।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                logLines.take(logVisible).forEach { line ->
+                    Text(line, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp))
+                }
+                if (logLines.isEmpty()) {
+                    Text("এখনো কোনো লাইভ লগ নেই।", style = MaterialTheme.typography.bodySmall)
+                } else if (logLines.size > logVisible) {
+                    OutlinedButton(onClick = { logVisible += 30 }, modifier = Modifier.fillMaxWidth()) {
+                        Text("আরও দেখুন (${logLines.size - logVisible}টি বাকি)")
+                    }
+                }
+            }
+        }
+        item { Text("ReplyPilot AI · v1.3.1 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
         item { Spacer(Modifier.height(8.dp)) }
     }
 }

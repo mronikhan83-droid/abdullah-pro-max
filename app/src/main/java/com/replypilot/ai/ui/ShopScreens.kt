@@ -289,15 +289,16 @@ fun HistoryScreen(historyRepository: HistoryRepository, scope: CoroutineScope, o
     var filter by remember { mutableStateOf("All") }
     var query by remember { mutableStateOf("") }
     var expandedId by remember { mutableStateOf<String?>(null) }
-    // The live log lives ONLY on this tab. Home never subscribes to ActivityFeed,
-    // so a log update never recomposes Home while the user scrolls there.
-    // Log state is isolated in this composable and posted on the main thread.
+    // v1.3.1: ActivityFeed now supports several listeners — Home subscribes too,
+    // so the log is visible on both tabs. Log state is isolated in this
+    // composable and posted on the main thread.
     val logScope = rememberCoroutineScope()
     var logLines by remember { mutableStateOf(ActivityFeed.snapshot()) }
     var logVisible by remember { mutableStateOf(30) }
     DisposableEffect(Unit) {
-        ActivityFeed.listener = { snapshot -> logScope.launch { logLines = snapshot } }
-        onDispose { ActivityFeed.listener = null }
+        val feedListener: (List<String>) -> Unit = { snapshot -> logScope.launch { logLines = snapshot } }
+        ActivityFeed.addListener(feedListener)
+        onDispose { ActivityFeed.removeListener(feedListener) }
     }
     val platforms = listOf("All") + entries.map { it.platform }.distinct()
     val shown = entries.filter {
