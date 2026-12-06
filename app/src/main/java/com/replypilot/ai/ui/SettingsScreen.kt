@@ -96,9 +96,11 @@ fun SettingsScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = Silver) }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("সেটিংস", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                    Text("অটোমেশন, AI আর ট্রেনিং — সব এক জায়গায়", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // v1.4.1: weight + one-line subtitle with ellipsis — the subtitle
+                // used to wrap into two lines on narrow screens.
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("সেটিংস", style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text("অটোমেশন, AI আর ট্রেনিং — সব এক জায়গায়", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
         }
@@ -163,7 +165,7 @@ fun SettingsScreen(
         item {
             TrainingSection(trainingRepository, scope)
         }
-        item { Text("ReplyPilot AI · v1.4.0 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+        item { Text("ReplyPilot AI · v1.4.1 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
         item { Spacer(Modifier.height(8.dp)) }
     }
 }
@@ -205,8 +207,8 @@ fun TrainingSection(trainingRepository: TrainingRepository, scope: CoroutineScop
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .background(PanelSoft, RoundedCornerShape(18.dp))
-                    .border(1.dp, Silver.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
+                    .background(PanelSoft, RoundedCornerShape(16.dp))
+                    .border(1.dp, Silver.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
                     .padding(12.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

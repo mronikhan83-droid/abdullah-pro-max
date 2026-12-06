@@ -75,6 +75,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.replypilot.ai.data.AppSettings
@@ -174,11 +176,15 @@ private fun JdhLogoImage(modifier: Modifier) {
     }
 }
 
-/** v1.3.1: bigger logo (96dp) with a soft silver glow shadow and a faint static
+/** v1.4.1: compact logo (60dp) with a soft silver glow shadow and a faint static
  *  outer ring, on top of the slow pulsing ring. One animated float drives the
- *  pulse scale + alpha. */
+ *  pulse scale + alpha. Before, the 96dp logo inside a 120dp box + 24dp card
+ *  padding made the header ~200dp tall and left the title column only ~92dp
+ *  wide on a 360dp screen, so "JDH Fashion" at 32sp wrapped into three lines.
+ *  All ring/glow sizes derive from [logoSize] so the pulse (max 1.22x) still
+ *  fits inside the box passed by the caller. */
 @Composable
-private fun PulsingLogo(modifier: Modifier) {
+private fun PulsingLogo(modifier: Modifier, logoSize: Dp = 60.dp) {
     val pulse = rememberInfiniteTransition(label = "logoPulse")
     val ringScale by pulse.animateFloat(
         initialValue = 1f, targetValue = 1.22f,
@@ -193,19 +199,19 @@ private fun PulsingLogo(modifier: Modifier) {
     Box(modifier, contentAlignment = Alignment.Center) {
         // Soft glow halo behind the logo.
         Box(
-            Modifier.size(96.dp)
+            Modifier.size(logoSize)
                 .background(LogoGlow, CircleShape)
         )
         // Faint static outer ring.
-        Box(Modifier.size(104.dp).border(1.dp, Silver.copy(alpha = 0.25f), CircleShape))
+        Box(Modifier.size(logoSize + 8.dp).border(1.dp, Silver.copy(alpha = 0.25f), CircleShape))
         Box(
-            Modifier.size(96.dp)
+            Modifier.size(logoSize)
                 .graphicsLayer { scaleX = ringScale; scaleY = ringScale }
                 .border(2.dp, Silver.copy(alpha = ringAlpha), CircleShape)
         )
         // Silver drop-shadow glow around the (remembered, decoded-once) logo.
-        Box(Modifier.size(96.dp).shadow(28.dp, CircleShape, spotColor = Silver.copy(alpha = 0.55f), ambientColor = Silver.copy(alpha = 0.2f))) {
-            JdhLogoImage(Modifier.size(96.dp))
+        Box(Modifier.size(logoSize).shadow(12.dp, CircleShape, spotColor = Silver.copy(alpha = 0.45f), ambientColor = Silver.copy(alpha = 0.18f))) {
+            JdhLogoImage(Modifier.size(logoSize))
         }
     }
 }
@@ -238,10 +244,17 @@ private fun ReplyPilotDashboard(
 
     Surface(modifier = Modifier.fillMaxSize(), color = Dark) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // v1.3.1: premium header — diagonal silver gradient, larger glowing
-            // logo, generous spacing, letter-spaced title.
+            // v1.3.1: premium header — diagonal silver gradient, glowing logo,
+            // letter-spaced title.
             // v1.4.0: a slow silver shine sweeps across the header, and a gear
             // icon opens the separate Settings screen.
+            // v1.4.1: COMPACT header. Before: 120dp logo box + 24dp inner padding
+            // made the card ~200dp tall and the title column only ~92dp wide on
+            // a 360dp screen, so "JDH Fashion" wrapped into "JDH" / "Fas" /
+            // "hion". Now: 60dp logo in a 76dp box, 12dp paddings, 26sp title —
+            // the card is ~116dp tall and the title column is ~184dp wide, so
+            // the title (~169dp) and subtitle both fit on one line. maxLines=1
+            // + ellipsis is a safety net for narrower screens.
             val shine = rememberInfiniteTransition(label = "headerShine")
             val shineShift by shine.animateFloat(
                 initialValue = 0f, targetValue = 1f,
@@ -249,26 +262,38 @@ private fun ReplyPilotDashboard(
                 label = "shineShift"
             )
             val shineBrush = Brush.linearGradient(
-                colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.10f), Color.Transparent),
+                colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.07f), Color.Transparent),
                 start = androidx.compose.ui.geometry.Offset(shineShift * 900f - 300f, 0f),
                 end = androidx.compose.ui.geometry.Offset(shineShift * 900f + 100f, 300f)
             )
             Box(
-                modifier = Modifier.fillMaxWidth().padding(16.dp)
-                    .clip(RoundedCornerShape(28.dp))
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(20.dp))
                     .background(CardGradient)
                     .background(shineBrush)
-                    .border(1.dp, Silver.copy(alpha = 0.22f), RoundedCornerShape(28.dp))
-                    .padding(24.dp)
+                    .border(1.dp, Silver.copy(alpha = 0.22f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    PulsingLogo(Modifier.size(120.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("JDH Fashion", style = MaterialTheme.typography.headlineLarge.copy(letterSpacing = 1.5.sp), color = Color.White)
-                        Text("ReplyPilot · AI অটো-রিপ্লাই এজেন্ট", style = MaterialTheme.typography.bodyMedium, color = SilverMid)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PulsingLogo(Modifier.size(76.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "JDH Fashion",
+                            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, letterSpacing = 1.sp),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "ReplyPilot · AI অটো-রিপ্লাই এজেন্ট",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SilverMid,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Filled.Settings, contentDescription = "সেটিংস", tint = Silver, modifier = Modifier.size(30.dp))
+                    IconButton(onClick = { showSettings = true }, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Filled.Settings, contentDescription = "সেটিংস", tint = Silver, modifier = Modifier.size(24.dp))
                     }
                 }
             }
@@ -523,7 +548,7 @@ private fun HomeTab(
                 }
             }
         }
-        item { Text("ReplyPilot AI · v1.4.0 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+        item { Text("ReplyPilot AI · v1.4.1 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
         item { Spacer(Modifier.height(8.dp)) }
     }
 }

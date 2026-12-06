@@ -42,6 +42,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -75,19 +76,29 @@ val Red = Color(0xFFEF4444)
 val MutedBlue = Color(0xFF60A5FA)
 
 /** v1.4.0: premium card — diagonal silver gradient, thin silver border and a
- *  short silver underline under the title instead of a flat panel. */
+ *  short silver underline under the title instead of a flat panel.
+ *  v1.4.1: tighter 20dp corners and 16dp padding to match the compact header,
+ *  and the title is capped at one line with ellipsis — a long product/order
+ *  name used to wrap into several lines here, the same class of bug as the
+ *  header title. */
 @Composable
 fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(20.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, Silver.copy(alpha = 0.22f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Box(Modifier.background(CardGradient)) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium.copy(letterSpacing = 0.8.sp))
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    title,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium.copy(letterSpacing = 0.8.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Box(
                     Modifier
                         .size(36.dp, 3.dp)
@@ -130,7 +141,7 @@ fun GradientButton(text: String, onClick: () -> Unit, modifier: Modifier = Modif
                 .background(
                     if (enabled) HeaderGradient
                     else Brush.linearGradient(listOf(SilverDark, SilverDark)),
-                    RoundedCornerShape(24.dp)
+                    RoundedCornerShape(20.dp)
                 )
                 .padding(vertical = 13.dp),
             contentAlignment = Alignment.Center
@@ -213,7 +224,7 @@ fun StatCard(label: String, value: String, accent: Color) {
     )
     Card(
         colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, Silver.copy(alpha = 0.18f)),
         onClick = {},
@@ -222,13 +233,14 @@ fun StatCard(label: String, value: String, accent: Color) {
     ) {
         // v1.3.1: diagonal silver gradient under the slow shimmer sweep.
         // v1.4.0: a thin accent strip across the top of the card.
+        // v1.4.1: 20dp corners + 14dp padding to match the compact header.
         Box(Modifier.background(CardGradient).background(shimmerBrush)) {
             Column {
                 Box(
                     Modifier.fillMaxWidth().height(3.dp)
                         .background(Brush.horizontalGradient(listOf(Color.Transparent, accent.copy(alpha = 0.9f), Color.Transparent)))
                 )
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(value, style = MaterialTheme.typography.headlineMedium, color = accent)
                     Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

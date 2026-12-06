@@ -1,4 +1,4 @@
-# ReplyPilot AI — v1.4.0 (JDH Fashion)
+# ReplyPilot AI — v1.4.1 (JDH Fashion)
 
 A Kotlin + Jetpack Compose notification-listener auto-reply application for WhatsApp, WhatsApp Business, Facebook Messenger, Telegram and TikTok — now with a shop dashboard for JDH Fashion: Products, Orders, History (inbox) and Shop info tabs.
 
@@ -24,6 +24,19 @@ Push to GitHub to run `.github/workflows/build-apk.yml`, or trigger it from Acti
    - API Key: your Gemini API key (starts with `AIza...`). A Gemini key does **not** work on OpenRouter; for OpenRouter use an `sk-or-v1-...` key with `https://openrouter.ai/api/v1/chat/completions` and model `google/gemini-2.5-flash`.
 4. Configure platform and group-chat switches, ignored contacts and reply delay.
 5. Save settings, then enable Master automation.
+
+## v1.4.1 — compact header card + more beautiful graphics
+
+**The bug, measured from Abdullah's screenshot (2026-12-06 19:18 Dhaka, v1.4.0, 720px phone).** The top header card was far too tall and the title wrapped into three lines ("JDH" / "Fas" / "hion"). The layout math on a 360dp-wide screen: card outer padding 16dp + inner padding 24dp + 120dp logo box + 20dp gap + 48dp gear button left the title column only **~92dp** wide, while "JDH Fashion" at headlineLarge (32sp, 1.5sp letter spacing) needs ~175dp. The card itself was ~200dp tall (120dp logo + 48dp inner padding + 32dp outer padding) — about half the screen.
+
+**Fixes (all measured, same 360dp screen):**
+- Logo 96dp → **60dp** (in a 76dp box; the pulse ring peaks at 1.22× = 73dp, so it still fits), glow shadow 28dp → 12dp, subtler shine sweep (alpha 0.10 → 0.07).
+- Card paddings: outer 16dp → 12dp horizontal / 8dp vertical, inner 24dp → 14dp horizontal / 12dp vertical, corners 28dp → 20dp.
+- Title 32sp → **26sp** (1sp letter spacing), gear icon 30dp → 24dp in a 40dp button, row gap 20dp → 12dp.
+- Result: the card is now **~116dp tall** (was ~200dp) and the title column is **~184dp** wide, so "JDH Fashion" (~169dp) and the subtitle both fit on **one line**. Both texts also carry `maxLines = 1` + ellipsis as a safety net for narrower screens.
+- Same wrapping guard applied everywhere else a long title could break: `SectionCard` titles (product/order names) are now one line with ellipsis, and the Settings screen subtitle is one line with ellipsis.
+- **Graphics polish (built-ins only, black/silver theme kept):** one consistent 20dp corner radius across header, section cards, stat cards and gradient buttons (was 28/26/24dp mixed), tighter 14–16dp card paddings, training entry boxes 16dp. No functionality, labels or navigation changed; all scroll-hang fixes kept.
+- Unchanged: reply path, Settings screen, AI Training, listener rebind logic, all DataStore keys. Saved settings survive the update.
 
 ## v1.4.0 — separate Settings screen + AI Training (Q&A) + premium graphics
 
