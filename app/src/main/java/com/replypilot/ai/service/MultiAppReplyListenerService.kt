@@ -35,6 +35,12 @@ object ActivityFeed {
     // lines were invisible on the phone. Listeners are invoked synchronously, so
     // each one must post to the main thread itself (as the screens do).
     private val listeners = mutableSetOf<(List<String>) -> Unit>()
+    // v1.3.2: optional persister, set by the service (it owns the
+    // ListenerStatusRepository). Every line added to the in-memory feed is also
+    // persisted (last 30), so the log survives a process restart instead of
+    // showing "0 events" after reopening the app. Null when the service is not
+    // running — add() must never crash because of it.
+    @Volatile var persister: ((String) -> Unit)? = null
     fun addListener(listener: (List<String>) -> Unit) {
         synchronized(lock) { listeners.add(listener) }
     }
@@ -42,12 +48,14 @@ object ActivityFeed {
         synchronized(lock) { listeners.remove(listener) }
     }
     fun add(message: String) {
+        val line = "[${SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())}] $message"
         val (snapshot, currentListeners) = synchronized(lock) {
-            entries.addFirst("[${SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())}] $message")
+            entries.addFirst(line)
             while (entries.size > 100) entries.removeLast()
             entries.toList() to listeners.toList()
         }
         currentListeners.forEach { it(snapshot) }
+        try { persister?.invoke(line) } catch (e: Exception) { /* persistence is diagnostic only */ }
     }
     fun snapshot(): List<String> = synchronized(lock) { entries.toList() }
 }
@@ -70,9 +78,16 @@ class MultiAppReplyListenerService : NotificationListenerService() {
         shopRepository = ShopRepository(applicationContext)
         historyRepository = HistoryRepository(applicationContext)
         listenerStatusRepository = ListenerStatusRepository(applicationContext)
+        // v1.3.2: persist every feed line so the live log survives a restart.
+        ActivityFeed.persister = { line ->
+            scope.launch {
+                try { listenerStatusRepository.appendLog(line) } catch (e: Exception) { /* diagnostic only */ }
+            }
+        }
     }
 
     override fun onDestroy() {
+        ActivityFeed.persister = null
         serviceJob.cancel()
         super.onDestroy()
     }

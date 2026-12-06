@@ -1,12 +1,14 @@
 package com.replypilot.ai.ui
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -93,9 +95,34 @@ import com.replypilot.ai.data.SettingsRepository
 import com.replypilot.ai.data.ShopRepository
 import com.replypilot.ai.data.buildEffectivePrompt
 import com.replypilot.ai.service.ActivityFeed
+import com.replypilot.ai.service.MultiAppReplyListenerService
 import com.replypilot.ai.model.SupportedPlatform
 import com.replypilot.ai.network.AiReplyClient
 import kotlinx.coroutines.launch
+
+/**
+ * v1.3.2: force the system to (re)bind the NotificationListenerService. This is
+ * the documented recovery when the binding has died: on Xiaomi/MIUI the service
+ * process can be killed and never rebound, while Settings still shows "Enabled"
+ * and the last persisted "Connected" label goes stale — the phone evidence
+ * (Connected 15:27, last notification 15:32 gallery, a real TikTok message at
+ * 17:27 never seen) proved exactly that. requestRebind() exists since API 24;
+ * minSdk is 26, so no version guard is needed. Returns false when notification
+ * access is not enabled (nothing to rebind) or the call throws; never crashes.
+ */
+fun requestListenerRebind(context: android.content.Context): Boolean {
+    return try {
+        val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners").orEmpty()
+        if (!enabled.contains(context.packageName)) return false
+        NotificationListenerService.requestRebind(
+            ComponentName(context, MultiAppReplyListenerService::class.java)
+        )
+        true
+    } catch (e: Exception) {
+        ActivityFeed.add("Listener rebind failed: ${e.message ?: e.javaClass.simpleName}")
+        false
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -116,6 +143,14 @@ class MainActivity : ComponentActivity() {
                 ReplyPilotDashboard(repository, shopRepository, historyRepository, ordersRepository, listenerStatusRepository)
             }
         }
+    }
+
+    // v1.3.2: every time the app comes to the foreground, force a rebind if the
+    // listener is enabled. If MIUI killed the service, this revives it; if it
+    // is already bound, the call is harmless.
+    override fun onResume() {
+        super.onResume()
+        requestListenerRebind(this)
     }
 }
 
@@ -235,7 +270,7 @@ private fun ReplyPilotDashboard(
                         0 -> HomeTab(repository, shopRepository, historyRepository, ordersRepository, listenerStatusRepository)
                         1 -> ProductsScreen(shopRepository, scope)
                         2 -> OrdersScreen(ordersRepository, shopRepository, scope, orderPrefill) { orderPrefill = null }
-                        3 -> HistoryScreen(historyRepository, scope) { entry ->
+                        3 -> HistoryScreen(historyRepository, listenerStatusRepository, scope) { entry ->
                             orderPrefill = entry
                             tab = 2
                         }
@@ -273,7 +308,11 @@ private fun HomeTab(
     // v1.3.1: Home now subscribes to the live log too — before, only the History
     // tab did, so "Service error" / skip lines were invisible while the owner was
     // on Home staring at all-zero stats. ActivityFeed supports several listeners.
+    // v1.3.2: the in-memory feed is merged with the persisted log (last 30 lines
+    // in the listener DataStore), so the log is no longer empty after a restart.
     var logLines by remember { mutableStateOf(ActivityFeed.snapshot()) }
+    val persistedLog by listenerStatusRepository.logLines.collectAsState(initial = emptyList())
+    val displayLog = remember(logLines, persistedLog) { (logLines + persistedLog).distinct().take(30) }
     var logVisible by remember { mutableStateOf(30) }
     DisposableEffect(Unit) {
         val feedListener: (List<String>) -> Unit = { snapshot -> scope.launch { logLines = snapshot } }
@@ -287,6 +326,9 @@ private fun HomeTab(
     // Re-applying settings on every emission reset the form while typing.
     LaunchedEffect(settings) { if (!draftDirty) draft = settings }
     var saveMessage by remember { mutableStateOf("") }
+    // v1.3.2: result line for the manual "Reconnect" button on the Listener
+    // Status card (auto-rebind already happens on every app open / resume).
+    var rebindMessage by remember { mutableStateOf("") }
     val context = LocalContext.current
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         saveMessage = if (granted) "Notification permission granted" else "Notification permission denied"
@@ -333,6 +375,12 @@ private fun HomeTab(
             // service and History stays empty. If a message arrives but "শেষ
             // নোটিফিকেশন" never changes, the binding is dead: toggle access
             // OFF then ON and restart the phone.
+            // v1.3.2: "Connected" can go STALE — if MIUI kills the service
+            // process, onListenerDisconnected never runs, so the label keeps
+            // showing the old connect time while no notification arrives. A
+            // last-seen time older than ~15 minutes is shown as a warning, and
+            // the app now forces a rebind on every open/resume plus a manual
+            // Reconnect button here.
             SectionCard("LISTENER STATUS") {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f)) {
@@ -350,11 +398,25 @@ private fun HomeTab(
                     else "এখনো কোনো নোটিফিকেশন আসেনি",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                val lastSeenStale = listenerStatus.connected && listenerStatus.lastSeenMillis > 0L &&
+                    System.currentTimeMillis() - listenerStatus.lastSeenMillis > 15 * 60 * 1000L
                 if (!listenerStatus.connected) {
                     Text("লিসেনার বন্ধ আছে — Notification access OFF করে আবার ON করুন, তারপর ফোন রিস্টার্ট করুন।", color = Red, style = MaterialTheme.typography.bodySmall)
+                } else if (lastSeenStale) {
+                    Text("সতর্কতা: শেষ নোটিফিকেশন ১৫ মিনিটের বেশি আগে — ফোন সার্ভিস বন্ধ করে দিয়ে থাকতে পারে। নিচের Reconnect চাপুন, তারপর একটা মেসেজ পাঠিয়ে দেখুন শেষ নোটিফিকেশন বদলায় কি না।", color = Amber, style = MaterialTheme.typography.bodySmall)
                 } else if (listenerStatus.lastSeenMillis == 0L) {
                     Text("লিসেনার চালু আছে, কিন্তু এখনো কোনো নোটিফিকেশন পায়নি — একটা মেসেজ পাঠিয়ে দেখুন।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                OutlinedButton(
+                    onClick = {
+                        val ok = requestListenerRebind(context)
+                        rebindMessage = if (ok) "Reconnect করা হয়েছে — ১০ সেকেন্ড পর Status দেখো।" else "Notification access চালু নেই — Open settings থেকে চালু করুন।"
+                        ActivityFeed.add(if (ok) "Listener rebind requested from Home" else "Listener rebind skipped — notification access not enabled")
+                        refreshListenerStatus()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("লিসেনার আবার চালু করুন (Reconnect)") }
+                if (rebindMessage.isNotBlank()) Text(rebindMessage, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(
                     onClick = {
                         try {
@@ -366,7 +428,7 @@ private fun HomeTab(
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("ব্যাটারি সেভিং বন্ধ করুন") }
                 OutlinedButton(onClick = { refreshListenerStatus() }, modifier = Modifier.fillMaxWidth()) { Text("Refresh status") }
-                Text("Xiaomi-তে আপডেটের পর লিসেনার অনেক সময় বন্ধ হয়ে যায় — Notification access OFF/ON করুন, অ্যাপকে ব্যাকগ্রাউন্ডে চলতে দিন (Autostart অন রাখুন)।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Xiaomi-তে আপডেটের পর লিসেনার অনেক সময় বন্ধ হয়ে যায় — Notification access OFF/ON করুন, অ্যাপকে ব্যাকগ্রাউন্ডে চলতে দিন (Autostart অন রাখুন)। Autostart ON করুন: Settings → Apps → ReplyPilot → Autostart। আর Recent apps-এ ReplyPilot-এ তালা দিন, নাহলে ফোন ব্যাকগ্রাউন্ড সার্ভিস মেরে ফেলবে।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         item {
@@ -462,21 +524,23 @@ private fun HomeTab(
             // v1.3.1: the live log on Home too (capped at 30, cheap single-Text
             // rows with stable keys — the scroll-hang fixes are kept). If a real
             // message arrives and nothing appears here, the listener never saw it.
+            // v1.3.2: displayLog merges the in-memory feed with the persisted
+            // log, so earlier lines survive a restart instead of showing 0.
             SectionCard("লাইভ লগ") {
-                Text("সর্বশেষ ${logLines.size}টি ঘটনা — ৩০টি করে দেখানো হচ্ছে।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                logLines.take(logVisible).forEach { line ->
+                Text("সর্বশেষ ${displayLog.size}টি ঘটনা — ৩০টি করে দেখানো হচ্ছে।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                displayLog.take(logVisible).forEach { line ->
                     Text(line, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp))
                 }
-                if (logLines.isEmpty()) {
+                if (displayLog.isEmpty()) {
                     Text("এখনো কোনো লাইভ লগ নেই।", style = MaterialTheme.typography.bodySmall)
-                } else if (logLines.size > logVisible) {
+                } else if (displayLog.size > logVisible) {
                     OutlinedButton(onClick = { logVisible += 30 }, modifier = Modifier.fillMaxWidth()) {
-                        Text("আরও দেখুন (${logLines.size - logVisible}টি বাকি)")
+                        Text("আরও দেখুন (${displayLog.size - logVisible}টি বাকি)")
                     }
                 }
             }
         }
-        item { Text("ReplyPilot AI · v1.3.1 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+        item { Text("ReplyPilot AI · v1.3.2 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
         item { Spacer(Modifier.height(8.dp)) }
     }
 }

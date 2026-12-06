@@ -6,6 +6,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
 
 private val Context.listenerStore by preferencesDataStore(name = "replypilot_listener")
 
@@ -35,6 +36,45 @@ class ListenerStatusRepository(private val context: Context) {
         val lastSeen = longPreferencesKey("lastSeenMillis")
         val lastPackage = stringPreferencesKey("lastSeenPackage")
         val seenCount = longPreferencesKey("seenCount")
+        val logJson = stringPreferencesKey("log_json")
+    }
+
+    /**
+     * v1.3.2: the live log is persisted (last 30 lines, newest first) in the same
+     * listener DataStore. ActivityFeed is in-memory only, so after the app process
+     * restarts the Home/History log showed "0 events" even when the service had
+     * logged activity earlier — hiding exactly the evidence needed to diagnose a
+     * dead listener. Screens merge this persisted log with the in-memory feed.
+     */
+    val logLines: Flow<List<String>> = context.listenerStore.data.map { p ->
+        parseLog(p[Keys.logJson].orEmpty())
+    }.catch { emit(emptyList()) }
+
+    suspend fun appendLog(line: String) {
+        context.listenerStore.edit { prefs ->
+            val current = parseLog(prefs[Keys.logJson].orEmpty())
+            prefs[Keys.logJson] = toJson((listOf(line) + current).take(MAX_LOG_LINES))
+        }
+    }
+
+    private fun parseLog(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            List(array.length()) { i -> array.optString(i, "") }.filter { it.isNotBlank() }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun toJson(list: List<String>): String {
+        val array = JSONArray()
+        list.forEach { array.put(it) }
+        return array.toString()
+    }
+
+    companion object {
+        const val MAX_LOG_LINES = 30
     }
 
     val status: Flow<ListenerStatus> = context.listenerStore.data.map { p ->

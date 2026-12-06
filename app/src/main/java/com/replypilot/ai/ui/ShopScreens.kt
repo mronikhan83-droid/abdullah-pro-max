@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.replypilot.ai.data.HistoryEntry
 import com.replypilot.ai.data.HistoryRepository
+import com.replypilot.ai.data.ListenerStatusRepository
 import com.replypilot.ai.data.OrderEntry
 import com.replypilot.ai.data.OrdersRepository
 import com.replypilot.ai.data.Product
@@ -284,7 +285,7 @@ fun OrdersScreen(
 // ---------------- History ----------------
 
 @Composable
-fun HistoryScreen(historyRepository: HistoryRepository, scope: CoroutineScope, onCreateOrder: (HistoryEntry) -> Unit) {
+fun HistoryScreen(historyRepository: HistoryRepository, listenerStatusRepository: ListenerStatusRepository, scope: CoroutineScope, onCreateOrder: (HistoryEntry) -> Unit) {
     val entries by historyRepository.entries.collectAsState(initial = emptyList())
     var filter by remember { mutableStateOf("All") }
     var query by remember { mutableStateOf("") }
@@ -292,8 +293,12 @@ fun HistoryScreen(historyRepository: HistoryRepository, scope: CoroutineScope, o
     // v1.3.1: ActivityFeed now supports several listeners — Home subscribes too,
     // so the log is visible on both tabs. Log state is isolated in this
     // composable and posted on the main thread.
+    // v1.3.2: merge with the persisted log (last 30 lines in the listener
+    // DataStore) so the log is not empty after a process restart.
     val logScope = rememberCoroutineScope()
     var logLines by remember { mutableStateOf(ActivityFeed.snapshot()) }
+    val persistedLog by listenerStatusRepository.logLines.collectAsState(initial = emptyList())
+    val displayLog = remember(logLines, persistedLog) { (logLines + persistedLog).distinct().take(30) }
     var logVisible by remember { mutableStateOf(30) }
     DisposableEffect(Unit) {
         val feedListener: (List<String>) -> Unit = { snapshot -> logScope.launch { logLines = snapshot } }
@@ -326,17 +331,17 @@ fun HistoryScreen(historyRepository: HistoryRepository, scope: CoroutineScope, o
         }
         item {
             Text("লাইভ লগ", style = MaterialTheme.typography.titleLarge)
-            Text("সর্বশেষ ${logLines.size}টি ঘটনা — ৩০টি করে দেখানো হচ্ছে।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("সর্বশেষ ${displayLog.size}টি ঘটনা — ৩০টি করে দেখানো হচ্ছে।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        items(logLines.take(logVisible), key = { it }) { line ->
+        items(displayLog.take(logVisible), key = { it }) { line ->
             Text(line, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp))
         }
-        if (logLines.isEmpty()) {
+        if (displayLog.isEmpty()) {
             item { Text("এখনো কোনো লাইভ লগ নেই।", style = MaterialTheme.typography.bodySmall) }
-        } else if (logLines.size > logVisible) {
+        } else if (displayLog.size > logVisible) {
             item {
                 OutlinedButton(onClick = { logVisible += 30 }, modifier = Modifier.fillMaxWidth()) {
-                    Text("আরও দেখুন (${logLines.size - logVisible}টি বাকি)")
+                    Text("আরও দেখুন (${displayLog.size - logVisible}টি বাকি)")
                 }
             }
         }

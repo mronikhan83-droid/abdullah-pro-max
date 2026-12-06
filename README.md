@@ -1,4 +1,4 @@
-# ReplyPilot AI — v1.3.1 (JDH Fashion)
+# ReplyPilot AI — v1.3.2 (JDH Fashion)
 
 A Kotlin + Jetpack Compose notification-listener auto-reply application for WhatsApp, WhatsApp Business, Facebook Messenger, Telegram and TikTok — now with a shop dashboard for JDH Fashion: Products, Orders, History (inbox) and Shop info tabs.
 
@@ -24,6 +24,20 @@ Push to GitHub to run `.github/workflows/build-apk.yml`, or trigger it from Acti
    - API Key: your Gemini API key (starts with `AIza...`). A Gemini key does **not** work on OpenRouter; for OpenRouter use an `sk-or-v1-...` key with `https://openrouter.ai/api/v1/chat/completions` and model `google/gemini-2.5-flash`.
 4. Configure platform and group-chat switches, ignored contacts and reply delay.
 5. Save settings, then enable Master automation.
+
+## v1.3.2 — revive the dead listener (forced rebind)
+
+**Diagnosis, proved from the phone screenshots (2026-12-06 17:27–17:28 Dhaka, v1.3.1 installed).** Master automation ON, TikTok ON, Listener Status said "Connected · 06 Dec, 15:27", last notification "06 Dec, 15:32 · com.miui.gallery · মোট 6টি" — but a real TikTok message from samiya2282 ("লাল শার্ট আছে") arrived at 17:27 with Reply/Open chat, and the live log stayed at 0 events, stats all 0, History empty. `onNotificationPosted()` records EVERY notification before any filtering and `processNotification()` logs/skips everything, so if it had run, lastSeen would have been 17:27 / `com.zhiliaoapp.musically` / count 7. It was still 15:32 / gallery / 6: the service process died after 15:32 (MIUI killed the background process) and the system never rebound it. The "Connected 15:27" label was **stale** — `onListenerDisconnected()` never ran because the process was killed without a callback. The live log was empty because `ActivityFeed` is in-memory only and the app process restarted when he opened it. This is a system/MIUI binding problem, NOT a reply-logic problem: Test reply works, AI config is fine, Master is ON, TikTok is ON. Why it worked before: v1.0.0 at 12:43–12:54 was freshly installed with a live listener binding; after updates + time passing, MIUI kills the background service and does not rebind it, even though Settings still shows Enabled.
+
+**Fixes:**
+- **Forced rebind on app open:** `MainActivity.onResume()` (which also runs on launch) calls `NotificationListenerService.requestRebind(ComponentName(this, MultiAppReplyListenerService::class.java))` whenever notification access is enabled — the documented recovery for a dead listener binding (API 24+, minSdk 26, guarded with a try/catch that logs to the feed instead of crashing). Harmless when already bound.
+- **Reconnect button:** the Home Listener Status card has "লিসেনার আবার চালু করুন (Reconnect)" — same `requestRebind()` on demand, with a Bengali result line ("Reconnect করা হয়েছে — ১০ সেকেন্ড পর Status দেখো" or "Notification access চালু নেই — Open settings থেকে চালু করুন") and the attempt logged to the live feed.
+- **Staleness warning:** if the listener claims Connected but the last-seen notification is older than ~15 minutes, the card shows an amber warning (phrased as a warning, not a fact): the phone may have killed the service — tap Reconnect, then send a message and check whether "শেষ নোটিফিকেশন" updates.
+- **Persisted live log:** every `ActivityFeed` line is now also saved (last 30, newest first) to the `replypilot_listener` DataStore via a persister hook set by the service in `onCreate()` (cleared in `onDestroy()`), and Home + History merge the persisted log with the in-memory feed — so "0 events" after a restart no longer hides earlier activity. Cheap: cap 30, single-Text rows, stable keys; scroll-hang fixes kept.
+- **Autostart guidance:** the card now also says to turn Autostart ON (Settings → Apps → ReplyPilot → Autostart) and lock the app in Recents, or the phone will keep killing the background service. Battery-optimisation button kept. No foreground service in this version — rebind + reconnect + battery/autostart guidance is the targeted fix.
+- Unchanged: reply path, dedupe, cooldown, handover, closed hours, effective prompt, `AiReplyClient`, all DataStore keys. Saved API key / model / base URL / prompt survive the update.
+
+**If auto-reply still fails after installing v1.3.2:** (1) open the app — rebind happens automatically — or tap Reconnect on the Listener Status card; (2) press "ব্যাটারি সেভিং বন্ধ করুন", turn Autostart ON in phone Settings, lock the app in Recents, restart the phone; (3) Master ON + Save Settings; (4) send ONE new TikTok message — "শেষ নোটিফিকেশন" must update to that time/package, the live log must show activity, and History must show SENT (or SKIPPED with a reason). If "শেষ নোটিফিকেশন" still does not move, repeat the toggle-OFF/ON of Notification access.
 
 ## v1.3.1 — diagnostics + resilience (listener binding)
 
