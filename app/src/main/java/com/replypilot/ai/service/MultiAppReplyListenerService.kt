@@ -15,7 +15,9 @@ import com.replypilot.ai.data.HistoryRepository
 import com.replypilot.ai.data.ListenerStatusRepository
 import com.replypilot.ai.data.SettingsRepository
 import com.replypilot.ai.data.ShopRepository
+import com.replypilot.ai.data.TrainingRepository
 import com.replypilot.ai.data.buildEffectivePrompt
+import com.replypilot.ai.data.findTrainedAnswer
 import com.replypilot.ai.model.SupportedPlatform
 import com.replypilot.ai.network.AiReplyClient
 import kotlinx.coroutines.*
@@ -67,6 +69,7 @@ class MultiAppReplyListenerService : NotificationListenerService() {
     private lateinit var shopRepository: ShopRepository
     private lateinit var historyRepository: HistoryRepository
     private lateinit var listenerStatusRepository: ListenerStatusRepository
+    private lateinit var trainingRepository: TrainingRepository
     private val aiClient = AiReplyClient()
     private val dedupe = LinkedHashMap<String, Long>()
     private val threadCooldown = mutableMapOf<String, Long>()
@@ -78,6 +81,7 @@ class MultiAppReplyListenerService : NotificationListenerService() {
         shopRepository = ShopRepository(applicationContext)
         historyRepository = HistoryRepository(applicationContext)
         listenerStatusRepository = ListenerStatusRepository(applicationContext)
+        trainingRepository = TrainingRepository(applicationContext)
         // v1.3.2: persist every feed line so the live log survives a restart.
         ActivityFeed.persister = { line ->
             scope.launch {
@@ -391,9 +395,23 @@ class MultiAppReplyListenerService : NotificationListenerService() {
             }
         }
 
+        // 2b) Trained answers (v1.4.0 AI Training): an owner-taught Q&A wins over
+        // the AI — instant, no API call, the exact answer every time. Reply
+        // order is handover → closed hours → trained answer → AI.
+        val trained = try { trainingRepository.currentEntries() } catch (e: Exception) { emptyList() }
+        val trainedMatch = findTrainedAnswer(text, trained)
+        if (trainedMatch != null) {
+            delay(settings.replyDelayMs.coerceIn(0L, 60_000L))
+            if (sendViaRemoteInput(replyAction, remoteInputs.toList(), trainedMatch.answer)) {
+                ActivityFeed.add("${platform.displayName} · $contextLabel → $text → Sent (trained answer): ${trainedMatch.answer}")
+                saveHistory(platform, senderName, text, trainedMatch.answer, "SENT")
+            }
+            return
+        }
+
         // 3) Normal AI reply, with the prompt built from live products + shop info.
         val effectivePrompt = if (shopInfo != null) {
-            val base = buildEffectivePrompt(products, shopInfo)
+            val base = buildEffectivePrompt(products, shopInfo, trained)
             val custom = settings.systemPrompt.trim()
             if (custom.isNotBlank() && custom != GENERIC_SYSTEM_PROMPT) {
                 "$base\n\nAdditional instructions from the owner:\n$custom"

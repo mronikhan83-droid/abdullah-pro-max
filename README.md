@@ -1,4 +1,4 @@
-# ReplyPilot AI — v1.3.2 (JDH Fashion)
+# ReplyPilot AI — v1.4.0 (JDH Fashion)
 
 A Kotlin + Jetpack Compose notification-listener auto-reply application for WhatsApp, WhatsApp Business, Facebook Messenger, Telegram and TikTok — now with a shop dashboard for JDH Fashion: Products, Orders, History (inbox) and Shop info tabs.
 
@@ -24,6 +24,23 @@ Push to GitHub to run `.github/workflows/build-apk.yml`, or trigger it from Acti
    - API Key: your Gemini API key (starts with `AIza...`). A Gemini key does **not** work on OpenRouter; for OpenRouter use an `sk-or-v1-...` key with `https://openrouter.ai/api/v1/chat/completions` and model `google/gemini-2.5-flash`.
 4. Configure platform and group-chat switches, ignored contacts and reply delay.
 5. Save settings, then enable Master automation.
+
+## v1.4.0 — separate Settings screen + AI Training (Q&A) + premium graphics
+
+**Settings moved to their own screen.** All settings used to live on the Home tab, making it very long. Now Home is a dashboard only — JDH logo header, today's stats (plus a line showing how many Q&A pairs the bot has been trained with), Listener Status card, Live Log and Test reply. Everything else moved to a dedicated **Settings screen**, opened from the **gear icon** in the top header (bottom nav keeps its 5 tabs: Home / Products / Orders / History / Shop): Permissions, Automation Controls and AI Configuration. The draft / Save behaviour is unchanged — toggles and fields edit a local draft and nothing is saved until "Save Settings" is pressed — and it is the same `SettingsRepository.update` with the same DataStore keys, so the service reads exactly what it read before and saved settings survive the update.
+
+**AI Training (প্রশ্ন ও উত্তর).** A new section inside Settings where the owner teaches the bot exact question → answer pairs — add, edit, delete, or reset to the built-in defaults. Stored in a new `replypilot_training` DataStore (existing DataStore keys untouched). Two uses:
+- **Direct match (no AI call):** in `MultiAppReplyListenerService`, after handover and closed-hours checks and before the AI call, the incoming message is matched against trained questions (normalised: lowercase, trimmed, collapsed spaces, trailing punctuation dropped; exact match wins, otherwise the longest trained question of ≥ 3 characters that appears inside the message wins). On a match the trained answer is sent directly via RemoteInput, logged as "Sent (trained answer)" and saved in History as SENT — instant, no API call, always the exact words. Reply order is now handover → closed hours → trained answer → AI.
+- **Prompt injection:** the trained pairs are also appended to the AI system prompt (via `buildEffectivePrompt(..., trained)`), so paraphrased versions of a trained question are answered from them too.
+- **Test reply** checks the trained answer first as well, so the owner can verify training without sending a real message (it shows "শেখানো উত্তর: …").
+- Seeded with 2 defaults only while the store is empty: ("দোকান কোথায়" → "দোকানের ঠিকানা মালিক শীঘ্রই জানাবেন।") and ("ডেলিভারি চার্জ কত" → "ঢাকায় ডেলিভারি ৳৬০, ঢাকার বাইরে ৳১২০।"). "লাল শার্ট কত" is deliberately not seeded — product data already answers it.
+- Example to try: add "তোমাদের দোকান কখন খোলে?" → "সকাল ১০টা থেকে রাত ১০টা পর্যন্ত খোলা।", then Test reply with that question, then send it as a real TikTok message — the trained answer must be sent.
+
+**Premium graphics (built-ins only, black/silver JDH theme kept):** section cards now have a diagonal silver gradient, a thin silver border and a short silver underline under the title; primary actions use a new silver-gradient pill `GradientButton` with a springy press (Save Settings, Test reply, add training); the header has a slow silver shine sweeping across it; stat cards have a thin accent strip across the top; the Settings screen fades/slides in over the tabs. All scroll-hang fixes are kept (lazy lists with keys, capped log, IO flows).
+
+**Other good additions:** a "ডিফল্টে ফিরিয়ে নিন" (reset to defaults) button in the Training section; the trained-answer count is shown on Home under the stats with a "শেখান" shortcut that opens Settings.
+
+Unchanged: reply path order (handover → closed hours → trained answer → AI), dedupe 30s, 4s cooldown, group controls, ignored contacts, reply delay, `AiReplyClient`, API key/model/base URL handling, existing DataStore keys, listener rebind logic. Saved API key / model / base URL / prompt survive the update.
 
 ## v1.3.2 — revive the dead listener (forced rebind)
 
@@ -79,7 +96,7 @@ Push to GitHub to run `.github/workflows/build-apk.yml`, or trigger it from Acti
 ## v1.1.0 features
 
 - **Design** — premium JDH Fashion look: gradient header card, rounded 20dp cards, 2-column stat grid, bottom navigation (Home / Products / Orders / History / Shop), status pills (green Sent, amber Handover, red Error, blue Closed), stock badges (red out of stock, amber low stock ≤ 3, green in stock), order status colours.
-- **Home tab** — today's stats in a 2-column grid (messages, replies sent, errors, new orders), permissions, automation controls, AI configuration, and a **Test reply** preview: type a customer message and see what the bot would say using the generated shop prompt — test only, nothing is sent.
+- **Home tab** — today's stats in a 2-column grid (messages, replies sent, errors, new orders), the AI Training count with a shortcut to Settings, Listener Status card (v1.3.1+), the live log, and a **Test reply** preview: type a customer message and see what the bot would say using the generated shop prompt — test only, nothing is sent. Permissions, automation controls and AI configuration moved to the separate **Settings screen** (gear icon in the header) in v1.4.0.
 - **Products tab (পণ্য)** — add/edit/delete products, stock +/− buttons, price edit, search. The AI's system prompt is **auto-generated from these products and the shop info**: in-stock products are listed with price and stock; out-of-stock products are listed separately as out of stock and the bot is told not to offer them unless the customer asks by name. This fixes the v1.0 bug where the bot offered the out-of-stock white panjabi. Seeded on first run with: Red shirt (M) ৳850 stock 12, White panjabi (L) ৳1450 stock 0, Leather sandal ৳1200 stock 3. Your saved System prompt is kept as "Additional instructions" on top of the generated shop prompt (unless it is still the generic default).
 - **Orders tab (অর্ডার)** — order list, add manually, or create from a History entry (customer + platform prefilled). Total is auto-calculated: price × qty + delivery (Dhaka/outside toggle). Changing an order to CONFIRMED decrements that product's stock automatically. Statuses: NEW / CONFIRMED / DELIVERED / CANCELLED.
 - **History tab (ইনবক্স / ইতিহাস)** — the live activity log (capped at 30 visible lines with "show more", lazy rows with stable keys) and the persisted history: every incoming message, sent reply, AI error, handover and closed-hours reply is saved (up to 100 entries, survives app restarts). Search + filter by platform, tap an entry for the full text, or create an order from it. The log lives only on this tab so Home never re-renders while scrolling.

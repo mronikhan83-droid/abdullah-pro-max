@@ -1,20 +1,16 @@
 package com.replypilot.ai.ui
 
-import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -46,23 +42,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,16 +68,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import com.replypilot.ai.data.AppSettings
 import com.replypilot.ai.data.GENERIC_SYSTEM_PROMPT
 import com.replypilot.ai.data.ListenerStatus
@@ -93,7 +87,9 @@ import com.replypilot.ai.data.HistoryRepository
 import com.replypilot.ai.data.OrdersRepository
 import com.replypilot.ai.data.SettingsRepository
 import com.replypilot.ai.data.ShopRepository
+import com.replypilot.ai.data.TrainingRepository
 import com.replypilot.ai.data.buildEffectivePrompt
+import com.replypilot.ai.data.findTrainedAnswer
 import com.replypilot.ai.service.ActivityFeed
 import com.replypilot.ai.service.MultiAppReplyListenerService
 import com.replypilot.ai.model.SupportedPlatform
@@ -132,6 +128,7 @@ class MainActivity : ComponentActivity() {
         val historyRepository = HistoryRepository(applicationContext)
         val ordersRepository = OrdersRepository(applicationContext)
         val listenerStatusRepository = ListenerStatusRepository(applicationContext)
+        val trainingRepository = TrainingRepository(applicationContext)
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
@@ -140,7 +137,7 @@ class MainActivity : ComponentActivity() {
                     onSurfaceVariant = SilverDark, error = Red
                 )
             ) {
-                ReplyPilotDashboard(repository, shopRepository, historyRepository, ordersRepository, listenerStatusRepository)
+                ReplyPilotDashboard(repository, shopRepository, historyRepository, ordersRepository, listenerStatusRepository, trainingRepository)
             }
         }
     }
@@ -221,11 +218,16 @@ private fun ReplyPilotDashboard(
     shopRepository: ShopRepository,
     historyRepository: HistoryRepository,
     ordersRepository: OrdersRepository,
-    listenerStatusRepository: ListenerStatusRepository
+    listenerStatusRepository: ListenerStatusRepository,
+    trainingRepository: TrainingRepository
 ) {
     val scope = rememberCoroutineScope()
     var tab by remember { mutableStateOf(0) }
     var orderPrefill by remember { mutableStateOf<HistoryEntry?>(null) }
+    // v1.4.0: settings live on their own screen now, opened from the gear icon
+    // in the header. The bottom nav keeps its 5 tabs and is hidden while the
+    // settings screen is open.
+    var showSettings by remember { mutableStateOf(false) }
     val tabs = listOf(
         TabItem("Home", Icons.Filled.Home),
         TabItem("পণ্য", Icons.Filled.ShoppingBag),
@@ -238,54 +240,87 @@ private fun ReplyPilotDashboard(
         Column(modifier = Modifier.fillMaxSize()) {
             // v1.3.1: premium header — diagonal silver gradient, larger glowing
             // logo, generous spacing, letter-spaced title.
+            // v1.4.0: a slow silver shine sweeps across the header, and a gear
+            // icon opens the separate Settings screen.
+            val shine = rememberInfiniteTransition(label = "headerShine")
+            val shineShift by shine.animateFloat(
+                initialValue = 0f, targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
+                label = "shineShift"
+            )
+            val shineBrush = Brush.linearGradient(
+                colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.10f), Color.Transparent),
+                start = androidx.compose.ui.geometry.Offset(shineShift * 900f - 300f, 0f),
+                end = androidx.compose.ui.geometry.Offset(shineShift * 900f + 100f, 300f)
+            )
             Box(
                 modifier = Modifier.fillMaxWidth().padding(16.dp)
                     .clip(RoundedCornerShape(28.dp))
                     .background(CardGradient)
+                    .background(shineBrush)
                     .border(1.dp, Silver.copy(alpha = 0.22f), RoundedCornerShape(28.dp))
                     .padding(24.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     PulsingLogo(Modifier.size(120.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("JDH Fashion", style = MaterialTheme.typography.headlineLarge.copy(letterSpacing = 1.5.sp), color = Color.White)
                         Text("ReplyPilot · AI অটো-রিপ্লাই এজেন্ট", style = MaterialTheme.typography.bodyMedium, color = SilverMid)
+                    }
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(Icons.Filled.Settings, contentDescription = "সেটিংস", tint = Silver, modifier = Modifier.size(30.dp))
                     }
                 }
             }
             Box(modifier = Modifier.weight(1f)) {
-                // v1.3.1: tabs cross-fade AND slide gently instead of snapping.
-                // AnimatedContent keeps only the two screens involved alive for
-                // 300ms; the scroll-hang fixes (lazy lists, capped log, IO flows)
-                // are untouched.
+                // v1.4.0: the settings screen fades/slides in over the tabs.
                 AnimatedContent(
-                    targetState = tab,
+                    targetState = showSettings,
                     transitionSpec = {
-                        (fadeIn(animationSpec = tween(300)) + slideInHorizontally(animationSpec = tween(300)) { it / 10 }) togetherWith
-                            (fadeOut(animationSpec = tween(200)) + slideOutHorizontally(animationSpec = tween(200)) { -it / 10 })
+                        (fadeIn(animationSpec = tween(300)) + slideInHorizontally(animationSpec = tween(300)) { it / 8 }) togetherWith
+                            (fadeOut(animationSpec = tween(200)) + slideOutHorizontally(animationSpec = tween(200)) { -it / 8 })
                     },
-                    label = "tabSwitch"
-                ) { target ->
-                    when (target) {
-                        0 -> HomeTab(repository, shopRepository, historyRepository, ordersRepository, listenerStatusRepository)
-                        1 -> ProductsScreen(shopRepository, scope)
-                        2 -> OrdersScreen(ordersRepository, shopRepository, scope, orderPrefill) { orderPrefill = null }
-                        3 -> HistoryScreen(historyRepository, listenerStatusRepository, scope) { entry ->
-                            orderPrefill = entry
-                            tab = 2
+                    label = "settingsSwitch"
+                ) { settingsOpen ->
+                    if (settingsOpen) {
+                        SettingsScreen(repository, trainingRepository, scope, onBack = { showSettings = false })
+                    } else {
+                        // v1.3.1: tabs cross-fade AND slide gently instead of snapping.
+                        // AnimatedContent keeps only the two screens involved alive for
+                        // 300ms; the scroll-hang fixes (lazy lists, capped log, IO flows)
+                        // are untouched.
+                        AnimatedContent(
+                            targetState = tab,
+                            transitionSpec = {
+                                (fadeIn(animationSpec = tween(300)) + slideInHorizontally(animationSpec = tween(300)) { it / 10 }) togetherWith
+                                    (fadeOut(animationSpec = tween(200)) + slideOutHorizontally(animationSpec = tween(200)) { -it / 10 })
+                            },
+                            label = "tabSwitch"
+                        ) { target ->
+                            when (target) {
+                                0 -> HomeTab(repository, shopRepository, historyRepository, ordersRepository, listenerStatusRepository, trainingRepository, onOpenSettings = { showSettings = true })
+                                1 -> ProductsScreen(shopRepository, scope)
+                                2 -> OrdersScreen(ordersRepository, shopRepository, scope, orderPrefill) { orderPrefill = null }
+                                3 -> HistoryScreen(historyRepository, listenerStatusRepository, scope) { entry ->
+                                    orderPrefill = entry
+                                    tab = 2
+                                }
+                                else -> ShopInfoScreen(shopRepository, scope)
+                            }
                         }
-                        else -> ShopInfoScreen(shopRepository, scope)
                     }
                 }
             }
-            NavigationBar(containerColor = Panel) {
-                tabs.forEachIndexed { index, item ->
-                    NavigationBarItem(
-                        selected = tab == index,
-                        onClick = { tab = index },
-                        icon = { Icon(item.icon, contentDescription = item.title) },
-                        label = { Text(item.title) }
-                    )
+            if (!showSettings) {
+                NavigationBar(containerColor = Panel) {
+                    tabs.forEachIndexed { index, item ->
+                        NavigationBarItem(
+                            selected = tab == index,
+                            onClick = { tab = index },
+                            icon = { Icon(item.icon, contentDescription = item.title) },
+                            label = { Text(item.title) }
+                        )
+                    }
                 }
             }
         }
@@ -298,13 +333,19 @@ private fun HomeTab(
     shopRepository: ShopRepository,
     historyRepository: HistoryRepository,
     ordersRepository: OrdersRepository,
-    listenerStatusRepository: ListenerStatusRepository
+    listenerStatusRepository: ListenerStatusRepository,
+    trainingRepository: TrainingRepository,
+    onOpenSettings: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    // v1.4.0: Home is a dashboard only — Permissions, Automation Controls and
+    // AI Configuration moved to the separate Settings screen (gear icon).
+    // Settings are still read here for Test reply (API key / model / prompt).
     val settings by repository.settings.collectAsState(initial = AppSettings())
     val history by historyRepository.entries.collectAsState(initial = emptyList())
     val orders by ordersRepository.orders.collectAsState(initial = emptyList())
     val listenerStatus by listenerStatusRepository.status.collectAsState(initial = ListenerStatus())
+    val trainings by trainingRepository.entries.collectAsState(initial = emptyList())
     // v1.3.1: Home now subscribes to the live log too — before, only the History
     // tab did, so "Service error" / skip lines were invisible while the owner was
     // on Home staring at all-zero stats. ActivityFeed supports several listeners.
@@ -319,26 +360,10 @@ private fun HomeTab(
         ActivityFeed.addListener(feedListener)
         onDispose { ActivityFeed.removeListener(feedListener) }
     }
-    var draft by remember { mutableStateOf(settings) }
-    var draftDirty by remember { mutableStateOf(false) }
-    fun setDraft(next: AppSettings) { draft = next; draftDirty = true }
-    // Initialise the draft from saved settings only until the user starts editing.
-    // Re-applying settings on every emission reset the form while typing.
-    LaunchedEffect(settings) { if (!draftDirty) draft = settings }
-    var saveMessage by remember { mutableStateOf("") }
     // v1.3.2: result line for the manual "Reconnect" button on the Listener
     // Status card (auto-rebind already happens on every app open / resume).
     var rebindMessage by remember { mutableStateOf("") }
     val context = LocalContext.current
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        saveMessage = if (granted) "Notification permission granted" else "Notification permission denied"
-    }
-    val listenerEnabled = remember { mutableStateOf(false) }
-    fun refreshListenerStatus() {
-        val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners").orEmpty()
-        listenerEnabled.value = enabled.contains(context.packageName)
-    }
-    LaunchedEffect(Unit) { refreshListenerStatus() }
 
     val todayHistory = history.filter { isToday(it.timeMillis) }
     val todaySent = todayHistory.count { it.status == "SENT" }
@@ -365,6 +390,16 @@ private fun HomeTab(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.weight(1f)) { StatCard("ভুল", todayErrors.toString(), Red) }
                     Box(Modifier.weight(1f)) { StatCard("নতুন অর্ডার", newOrders.toString(), Amber) }
+                }
+                // v1.4.0: how many Q&A pairs the bot has been trained with — opens
+                // the Training section inside Settings.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("AI ট্রেনিং: ${trainings.size}টি প্রশ্ন-উত্তর শেখানো আছে", style = MaterialTheme.typography.bodyMedium, color = Silver, modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = onOpenSettings) { Text("শেখান") }
                 }
             }
         }
@@ -412,7 +447,6 @@ private fun HomeTab(
                         val ok = requestListenerRebind(context)
                         rebindMessage = if (ok) "Reconnect করা হয়েছে — ১০ সেকেন্ড পর Status দেখো।" else "Notification access চালু নেই — Open settings থেকে চালু করুন।"
                         ActivityFeed.add(if (ok) "Listener rebind requested from Home" else "Listener rebind skipped — notification access not enabled")
-                        refreshListenerStatus()
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("লিসেনার আবার চালু করুন (Reconnect)") }
@@ -427,86 +461,35 @@ private fun HomeTab(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("ব্যাটারি সেভিং বন্ধ করুন") }
-                OutlinedButton(onClick = { refreshListenerStatus() }, modifier = Modifier.fillMaxWidth()) { Text("Refresh status") }
                 Text("Xiaomi-তে আপডেটের পর লিসেনার অনেক সময় বন্ধ হয়ে যায় — Notification access OFF/ON করুন, অ্যাপকে ব্যাকগ্রাউন্ডে চলতে দিন (Autostart অন রাখুন)। Autostart ON করুন: Settings → Apps → ReplyPilot → Autostart। আর Recent apps-এ ReplyPilot-এ তালা দিন, নাহলে ফোন ব্যাকগ্রাউন্ড সার্ভিস মেরে ফেলবে।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         item {
-            SectionCard("PERMISSIONS") {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Notification access")
-                        Text(if (listenerEnabled.value) "Enabled" else "Not enabled", color = if (listenerEnabled.value) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Button(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Open settings") }
-                }
-                if (Build.VERSION.SDK_INT >= 33) {
-                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-                    OutlinedButton(onClick = { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (granted) "Notification permission granted" else "Grant notification permission")
-                    }
-                }
-                OutlinedButton(onClick = { refreshListenerStatus() }, modifier = Modifier.fillMaxWidth()) { Text("Refresh permission status") }
-            }
-        }
-        item {
-            SectionCard("AUTOMATION CONTROLS") {
-                SettingSwitch("Master automation", draft.masterEnabled) { setDraft(draft.copy(masterEnabled = it)) }
-                HorizontalDivider()
-                SettingSwitch("WhatsApp", draft.whatsappEnabled) { setDraft(draft.copy(whatsappEnabled = it)) }
-                SettingSwitch("WhatsApp Business", draft.whatsappBusinessEnabled) { setDraft(draft.copy(whatsappBusinessEnabled = it)) }
-                SettingSwitch("Facebook Messenger", draft.messengerEnabled) { setDraft(draft.copy(messengerEnabled = it)) }
-                SettingSwitch("Telegram", draft.telegramEnabled) { setDraft(draft.copy(telegramEnabled = it)) }
-                SettingSwitch("TikTok", draft.tiktokEnabled) { setDraft(draft.copy(tiktokEnabled = it)) }
-                HorizontalDivider()
-                SettingSwitch("WhatsApp group chats", draft.whatsappGroupChatsEnabled) { setDraft(draft.copy(whatsappGroupChatsEnabled = it)) }
-                Text("Group reply behavior", style = MaterialTheme.typography.titleSmall)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = draft.groupReplyMode == "ALL_MESSAGES", onClick = { setDraft(draft.copy(groupReplyMode = "ALL_MESSAGES")) })
-                    Text("All messages", modifier = Modifier.weight(1f))
-                    RadioButton(selected = draft.groupReplyMode == "ONLY_WHEN_MENTIONED", onClick = { setDraft(draft.copy(groupReplyMode = "ONLY_WHEN_MENTIONED")) })
-                    Text("Mention only", modifier = Modifier.weight(1f))
-                }
-                OutlinedTextField(value = draft.groupTriggerKeyword, onValueChange = { setDraft(draft.copy(groupTriggerKeyword = it)) }, label = { Text("Group trigger keyword (optional)") }, modifier = Modifier.fillMaxWidth())
-            }
-        }
-        item {
-            SectionCard("AI CONFIGURATION") {
-                ConfigField("API Base URL", draft.apiBaseUrl) { setDraft(draft.copy(apiBaseUrl = it)) }
-                OutlinedTextField(value = draft.apiKey, onValueChange = { setDraft(draft.copy(apiKey = it)) }, label = { Text("API Key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-                ConfigField("Model name", draft.modelName) { setDraft(draft.copy(modelName = it)) }
-                OutlinedTextField(value = draft.systemPrompt, onValueChange = { setDraft(draft.copy(systemPrompt = it)) }, label = { Text("System prompt (extra instructions — shop data comes from Products/Shop tabs)") }, minLines = 3, modifier = Modifier.fillMaxWidth())
-                ConfigField("Reply delay (milliseconds)", draft.replyDelayMs.toString()) { value -> setDraft(draft.copy(replyDelayMs = value.toLongOrNull()?.coerceIn(0L, 60_000L) ?: draft.replyDelayMs)) }
-                OutlinedTextField(value = draft.ignoredContactsCsv, onValueChange = { setDraft(draft.copy(ignoredContactsCsv = it)) }, label = { Text("Ignored contacts/groups (comma-separated)") }, modifier = Modifier.fillMaxWidth())
-                Button(onClick = {
-                    scope.launch {
-                        repository.update { draft }
-                        draftDirty = false
-                        saveMessage = "Settings saved"
-                    }
-                }, modifier = Modifier.fillMaxWidth()) { Text("Save Settings") }
-                if (saveMessage.isNotBlank()) Text(saveMessage, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
-                Text("API keys are stored locally in app Preferences. Do not share device backups or debug logs containing private data.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        item {
             SectionCard("টেস্ট রিপ্লাই") {
-                Text("শুধু টেস্ট — কোনো মেসেজ পাঠানো হবে না। বট এই মেসেজের কী উত্তর দিত, তা দেখাবে।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("শুধু টেস্ট — কোনো মেসেজ পাঠানো হবে না। শেখানো উত্তর থাকলে সেটাই দেখাবে, নাহলে AI কী উত্তর দিত তা দেখাবে।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(value = testMessage, onValueChange = { testMessage = it }, label = { Text("কাস্টমারের মেসেজ লিখুন (যেমন: লাল শার্ট আছে?)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                Button(
+                // v1.4.0: Test reply uses the trained answer first too, so the
+                // owner can verify training without sending a real message.
+                GradientButton(
+                    text = if (testLoading) "ভাবছে…" else "টেস্ট করুন",
                     onClick = {
-                        if (testMessage.isBlank() || testLoading) return@Button
+                        if (testMessage.isBlank() || testLoading) return@GradientButton
                         testLoading = true
                         testResult = ""
                         scope.launch {
                             val resultText = try {
-                                val shop = shopRepository.currentShopInfo()
-                                val prods = shopRepository.currentProducts()
-                                val prompt = buildEffectivePrompt(prods, shop)
-                                val custom = settings.systemPrompt.trim()
-                                val effective = if (custom.isNotBlank() && custom != GENERIC_SYSTEM_PROMPT) "$prompt\n\nAdditional instructions from the owner:\n$custom" else prompt
-                                aiClient.generateReply(settings, "test-thread", SupportedPlatform.TIKTOK, false, "Test", testMessage.trim(), effective)
-                                    .fold(onSuccess = { it }, onFailure = { "ভুল: ${it.message}" })
+                                val trainedMatch = findTrainedAnswer(testMessage.trim(), trainings)
+                                if (trainedMatch != null) {
+                                    "শেখানো উত্তর: ${trainedMatch.answer}"
+                                } else {
+                                    val shop = shopRepository.currentShopInfo()
+                                    val prods = shopRepository.currentProducts()
+                                    val prompt = buildEffectivePrompt(prods, shop, trainings)
+                                    val custom = settings.systemPrompt.trim()
+                                    val effective = if (custom.isNotBlank() && custom != GENERIC_SYSTEM_PROMPT) "$prompt\n\nAdditional instructions from the owner:\n$custom" else prompt
+                                    aiClient.generateReply(settings, "test-thread", SupportedPlatform.TIKTOK, false, "Test", testMessage.trim(), effective)
+                                        .fold(onSuccess = { it }, onFailure = { "ভুল: ${it.message}" })
+                                }
                             } catch (e: Exception) {
                                 "ভুল: ${e.message}"
                             }
@@ -516,7 +499,7 @@ private fun HomeTab(
                     },
                     enabled = !testLoading,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text(if (testLoading) "ভাবছে…" else "টেস্ট করুন") }
+                )
                 if (testResult.isNotBlank()) Text(testResult, style = MaterialTheme.typography.bodyMedium)
             }
         }
@@ -540,7 +523,7 @@ private fun HomeTab(
                 }
             }
         }
-        item { Text("ReplyPilot AI · v1.3.2 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+        item { Text("ReplyPilot AI · v1.4.0 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
         item { Spacer(Modifier.height(8.dp)) }
     }
 }

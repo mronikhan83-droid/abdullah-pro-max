@@ -18,10 +18,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 // JDH Fashion identity: pure black + silver/white, taken from the real JDH logo
 // (silver "JDH FASHION" wordmark in a white circle on black). Crimson is kept only
@@ -68,17 +74,68 @@ val Amber = Color(0xFFF59E0B)
 val Red = Color(0xFFEF4444)
 val MutedBlue = Color(0xFF60A5FA)
 
+/** v1.4.0: premium card — diagonal silver gradient, thin silver border and a
+ *  short silver underline under the title instead of a flat panel. */
 @Composable
 fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = Panel),
-        shape = RoundedCornerShape(24.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        shape = RoundedCornerShape(26.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Silver.copy(alpha = 0.22f)),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, color = Silver, style = MaterialTheme.typography.titleMedium)
-            content()
+        Box(Modifier.background(CardGradient)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium.copy(letterSpacing = 0.8.sp))
+                Box(
+                    Modifier
+                        .size(36.dp, 3.dp)
+                        .background(HeaderGradient, RoundedCornerShape(2.dp))
+                )
+                content()
+            }
+        }
+    }
+}
+
+/** v1.4.0: primary action button — silver gradient pill with black text and a
+ *  springy press. The Material3 Button is transparent; the gradient lives in
+ *  the inner box and is clipped to the pill shape. */
+@Composable
+fun GradientButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.5f, stiffness = 500f),
+        label = "gradientBtnPress"
+    )
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = interactionSource,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color.Transparent,
+            contentColor = Color.Black,
+            disabledContainerColor = Color.Transparent,
+            disabledContentColor = SilverDark
+        ),
+        contentPadding = PaddingValues(0.dp),
+        modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(
+                    if (enabled) HeaderGradient
+                    else Brush.linearGradient(listOf(SilverDark, SilverDark)),
+                    RoundedCornerShape(24.dp)
+                )
+                .padding(vertical = 13.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(text, style = MaterialTheme.typography.titleMedium)
         }
     }
 }
@@ -164,10 +221,17 @@ fun StatCard(label: String, value: String, accent: Color) {
         modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }
     ) {
         // v1.3.1: diagonal silver gradient under the slow shimmer sweep.
+        // v1.4.0: a thin accent strip across the top of the card.
         Box(Modifier.background(CardGradient).background(shimmerBrush)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(value, style = MaterialTheme.typography.headlineMedium, color = accent)
-                Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column {
+                Box(
+                    Modifier.fillMaxWidth().height(3.dp)
+                        .background(Brush.horizontalGradient(listOf(Color.Transparent, accent.copy(alpha = 0.9f), Color.Transparent)))
+                )
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(value, style = MaterialTheme.typography.headlineMedium, color = accent)
+                    Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }

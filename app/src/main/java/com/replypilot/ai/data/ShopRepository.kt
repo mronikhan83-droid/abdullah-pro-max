@@ -155,8 +155,10 @@ class ShopRepository(private val context: Context) {
     }
 }
 
-/** Build the system prompt the AI actually uses, from the live shop data. */
-fun buildEffectivePrompt(products: List<Product>, shop: ShopInfo): String {
+/** Build the system prompt the AI actually uses, from the live shop data.
+ *  v1.4.0: the owner's trained Q&A pairs are appended as well, so the model
+ *  also answers paraphrased versions of trained questions from them. */
+fun buildEffectivePrompt(products: List<Product>, shop: ShopInfo, trained: List<TrainedAnswer> = emptyList()): String {
     val sb = StringBuilder()
     sb.append("You are JDH Fashion online fashion shop's sales assistant. Friendly tone. Reply in the customer's language (usually Bengali), short answer. Only answer from the information below, do not invent anything.\n\n")
     val available = products.filter { it.stock > 0 }
@@ -184,5 +186,6 @@ fun buildEffectivePrompt(products: List<Product>, shop: ShopInfo): String {
     sb.append("open ${shop.openHour}:00 to ${shop.closeHour}:00.\n")
     sb.append("To take an order, ask product, quantity, name, phone number and address; tell total = price x quantity + delivery charge.\n")
     sb.append("If the answer is not in the information, say \"দোকানের মালিক শীঘ্রই জানাবেন\" — do not invent more. Do not chat about topics outside the shop, only say how JDH Fashion can help.")
+    sb.append(trainingPromptSection(trained))
     return sb.toString()
 }
