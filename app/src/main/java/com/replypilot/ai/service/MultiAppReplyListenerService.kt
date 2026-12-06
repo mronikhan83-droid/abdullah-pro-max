@@ -8,13 +8,18 @@ import android.content.Intent
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import com.replypilot.ai.data.AppSettings
+import com.replypilot.ai.data.GENERIC_SYSTEM_PROMPT
+import com.replypilot.ai.data.HistoryEntry
+import com.replypilot.ai.data.HistoryRepository
 import com.replypilot.ai.data.SettingsRepository
+import com.replypilot.ai.data.ShopRepository
+import com.replypilot.ai.data.buildEffectivePrompt
 import com.replypilot.ai.model.SupportedPlatform
 import com.replypilot.ai.network.AiReplyClient
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.LinkedHashMap
 import java.util.Locale
@@ -38,6 +43,8 @@ class MultiAppReplyListenerService : NotificationListenerService() {
     private val serviceJob = SupervisorJob()
     private val scope = CoroutineScope(serviceJob + Dispatchers.IO)
     private lateinit var settingsRepository: SettingsRepository
+    private lateinit var shopRepository: ShopRepository
+    private lateinit var historyRepository: HistoryRepository
     private val aiClient = AiReplyClient()
     private val dedupe = LinkedHashMap<String, Long>()
     private val threadCooldown = mutableMapOf<String, Long>()
@@ -46,6 +53,8 @@ class MultiAppReplyListenerService : NotificationListenerService() {
     override fun onCreate() {
         super.onCreate()
         settingsRepository = SettingsRepository(applicationContext)
+        shopRepository = ShopRepository(applicationContext)
+        historyRepository = HistoryRepository(applicationContext)
     }
 
     override fun onDestroy() {
@@ -61,6 +70,39 @@ class MultiAppReplyListenerService : NotificationListenerService() {
             } catch (e: Exception) {
                 ActivityFeed.add("Service error: ${e.message ?: e.javaClass.simpleName}")
             }
+        }
+    }
+
+    /** Send [reply] through the notification's inline-reply action. Returns true if sent. */
+    private fun sendViaRemoteInput(replyAction: Action, remoteInputs: List<RemoteInput>, reply: String): Boolean {
+        return try {
+            val intent = Intent()
+            val bundle = Bundle().apply { putCharSequence(remoteInputs[0].resultKey, reply) }
+            RemoteInput.addResultsToIntent(remoteInputs, intent, bundle)
+            replyAction.actionIntent.send(this, 0, intent)
+            true
+        } catch (e: PendingIntent.CanceledException) {
+            ActivityFeed.add("Reply action expired: ${e.message}")
+            false
+        } catch (e: Exception) {
+            ActivityFeed.add("Reply failed: ${e.message}")
+            false
+        }
+    }
+
+    private suspend fun saveHistory(platform: SupportedPlatform, sender: String, text: String, reply: String, status: String) {
+        try {
+            historyRepository.add(
+                HistoryEntry(
+                    platform = platform.displayName,
+                    sender = sender,
+                    text = text,
+                    reply = reply,
+                    status = status
+                )
+            )
+        } catch (e: Exception) {
+            ActivityFeed.add("History save failed: ${e.message}")
         }
     }
 
@@ -110,23 +152,53 @@ class MultiAppReplyListenerService : NotificationListenerService() {
             while (dedupe.size > 300) dedupe.remove(dedupe.entries.first().key)
         }
         val contextLabel = if (isGroup) "Group: $groupName | Sender: $senderName" else senderName
+
+        // Shop data is needed for handover keywords, closed hours and the prompt.
+        val shopInfo = try { shopRepository.currentShopInfo() } catch (e: Exception) { null }
+        val products = try { shopRepository.currentProducts() } catch (e: Exception) { emptyList() }
+
+        // 1) Human handover: the customer asked for a person — never let the AI answer.
+        val handoverKeywords = (shopInfo?.handoverKeywords.orEmpty())
+            .split(',').map { it.trim() }.filter { it.isNotBlank() }
+        if (handoverKeywords.any { text.contains(it, ignoreCase = true) }) {
+            ActivityFeed.add("${platform.displayName} · $contextLabel · Handover — owner needs to reply")
+            saveHistory(platform, senderName, text, "Handover — owner needs to reply", "HANDOVER")
+            return
+        }
+
+        // 2) Closed hours: reply with the fixed closed message, no AI call.
+        if (shopInfo != null) {
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            if (hour < shopInfo.openHour || hour >= shopInfo.closeHour) {
+                val closed = shopInfo.closedMessage.trim().ifBlank { "দোকান এখন বন্ধ আছে। দোকান খুললে মালিক শীঘ্রই উত্তর দেবেন।" }
+                delay(settings.replyDelayMs.coerceIn(0L, 60_000L))
+                if (sendViaRemoteInput(replyAction, remoteInputs.toList(), closed)) {
+                    ActivityFeed.add("${platform.displayName} · $contextLabel → $text → Sent (closed): $closed")
+                    saveHistory(platform, senderName, text, closed, "CLOSED")
+                }
+                return
+            }
+        }
+
+        // 3) Normal AI reply, with the prompt built from live products + shop info.
+        val effectivePrompt = if (shopInfo != null) {
+            val base = buildEffectivePrompt(products, shopInfo)
+            val custom = settings.systemPrompt.trim()
+            if (custom.isNotBlank() && custom != GENERIC_SYSTEM_PROMPT) {
+                "$base\n\nAdditional instructions from the owner:\n$custom"
+            } else base
+        } else null
         ActivityFeed.add("${platform.displayName} · $contextLabel → $text · generating reply")
-        val result = aiClient.generateReply(settings, threadKey, platform, isGroup, contextLabel, text)
+        val result = aiClient.generateReply(settings, threadKey, platform, isGroup, contextLabel, text, effectivePrompt)
         val reply = result.getOrElse { error ->
             ActivityFeed.add("${platform.displayName} · $contextLabel · AI error: ${error.message}")
+            saveHistory(platform, senderName, text, error.message.orEmpty(), "ERROR")
             return
         }
         delay(settings.replyDelayMs.coerceIn(0L, 60_000L))
-        try {
-            val intent = Intent()
-            val bundle = Bundle().apply { putCharSequence(remoteInputs[0].resultKey, reply) }
-            RemoteInput.addResultsToIntent(remoteInputs, intent, bundle)
-            replyAction.actionIntent.send(this, 0, intent)
+        if (sendViaRemoteInput(replyAction, remoteInputs.toList(), reply)) {
             ActivityFeed.add("${platform.displayName} · $contextLabel → $text → Sent: $reply")
-        } catch (e: PendingIntent.CanceledException) {
-            ActivityFeed.add("${platform.displayName} · Reply action expired: ${e.message}")
-        } catch (e: Exception) {
-            ActivityFeed.add("${platform.displayName} · Reply failed: ${e.message}")
+            saveHistory(platform, senderName, text, reply, "SENT")
         }
     }
 }

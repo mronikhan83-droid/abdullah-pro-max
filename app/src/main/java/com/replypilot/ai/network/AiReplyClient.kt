@@ -29,14 +29,15 @@ class AiReplyClient {
         platform: SupportedPlatform,
         isGroup: Boolean,
         contextLabel: String,
-        incomingText: String
+        incomingText: String,
+        effectiveSystemPrompt: String? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             require(settings.apiKey.isNotBlank()) { "API key is missing. Add it in AI Configuration." }
             require(settings.apiBaseUrl.startsWith("https://") || settings.apiBaseUrl.startsWith("http://10.") || settings.apiBaseUrl.startsWith("http://192.168.")) { "API URL must use HTTPS (or a private LAN address)." }
             require(settings.modelName.isNotBlank()) { "Model name is missing." }
             val history = synchronized(lock) { histories.get(threadKey)?.toList() ?: emptyList() }
-            val system = settings.systemPrompt.trim() + "\n\nConversation context: Platform=${platform.displayName}; chatType=${if (isGroup) "group" else "one-to-one"}; participants=$contextLabel. Reply as the account owner, naturally and briefly."
+            val system = (effectiveSystemPrompt?.trim().orEmpty().ifBlank { settings.systemPrompt.trim() }) + "\n\nConversation context: Platform=${platform.displayName}; chatType=${if (isGroup) "group" else "one-to-one"}; participants=$contextLabel. Reply as the account owner, naturally and briefly."
             val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system))
             history.forEach { (role, content) -> messages.put(JSONObject().put("role", role).put("content", content)) }
             messages.put(JSONObject().put("role", "user").put("content", incomingText))

@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.map
 
 private val Context.replyPilotStore by preferencesDataStore(name = "replypilot_settings")
 
+/** The factory default system prompt. A saved prompt equal to this is treated as "no custom instructions". */
+const val GENERIC_SYSTEM_PROMPT = "You are a helpful, natural, concise messaging assistant. Reply in the language and tone used by the sender. Do not claim to be the account owner or make commitments on their behalf. If a message requires sensitive judgment, ask the sender to wait for the account owner."
+
 data class AppSettings(
     val masterEnabled: Boolean = false,
     val whatsappEnabled: Boolean = true,
@@ -23,7 +26,7 @@ data class AppSettings(
     val apiBaseUrl: String = "https://openrouter.ai/api/v1/chat/completions",
     val apiKey: String = "",
     val modelName: String = "google/gemini-2.5-flash",
-    val systemPrompt: String = "You are a helpful, natural, concise messaging assistant. Reply in the language and tone used by the sender. Do not claim to be the account owner or make commitments on their behalf. If a message requires sensitive judgment, ask the sender to wait for the account owner.",
+    val systemPrompt: String = GENERIC_SYSTEM_PROMPT,
     val replyDelayMs: Long = 2500L,
     val ignoredContactsCsv: String = ""
 ) {

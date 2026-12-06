@@ -1,10 +1,10 @@
-# ReplyPilot AI
+# ReplyPilot AI — v1.1.0 (JDH Fashion)
 
-A Kotlin + Jetpack Compose notification-listener auto-reply application for WhatsApp, WhatsApp Business, Facebook Messenger, Telegram and TikTok.
+A Kotlin + Jetpack Compose notification-listener auto-reply application for WhatsApp, WhatsApp Business, Facebook Messenger, Telegram and TikTok — now with a shop dashboard for JDH Fashion: Products, Orders, History (inbox) and Shop info tabs.
 
 ## Build without Android Studio
 
-Requirements: JDK 17, Android SDK platform 34, Android build-tools 34.0.0, `curl` (or `wget`) and `unzip`.
+Requirements: JDK 17, Android SDK platform 35, Android build-tools 35.0.0, `curl` (or `wget`) and `unzip`.
 
 ```bash
 ./gradlew assembleDebug
@@ -14,13 +14,26 @@ The `gradlew` launcher bootstraps the pinned Gradle 8.9 distribution directly. I
 
 Push to GitHub to run `.github/workflows/build-apk.yml`, or trigger it from Actions > Build debug APK > Run workflow. Download the `replypilot-debug-apk` artifact from the workflow run.
 
-## Setup
+## Setup (working config, verified 2026-12-06)
 
 1. Install the debug APK.
 2. Open ReplyPilot AI and grant Notification Access from the permission card.
-3. Add an OpenAI-compatible chat-completions endpoint, API key and model.
+3. Add an OpenAI-compatible chat-completions endpoint, API key and model. The config that works today with a Gemini API key is:
+   - API Base URL: `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions`
+   - Model name: `gemini-3.5-flash-lite` (type it exactly — no spaces, no `models/` prefix; the app does not trim the model name)
+   - API Key: your Gemini API key (starts with `AIza...`). A Gemini key does **not** work on OpenRouter; for OpenRouter use an `sk-or-v1-...` key with `https://openrouter.ai/api/v1/chat/completions` and model `google/gemini-2.5-flash`.
 4. Configure platform and group-chat switches, ignored contacts and reply delay.
 5. Save settings, then enable Master automation.
+
+## v1.1.0 features
+
+- **Home tab** — today's stats (messages, replies sent, errors, orders), permissions, automation controls, AI configuration and the live activity log.
+- **Products tab (পণ্য)** — add/edit/delete products, stock +/− buttons, price edit. The AI's system prompt is **auto-generated from these products and the shop info**: in-stock products are listed with price and stock; out-of-stock products are listed separately as out of stock and the bot is told not to offer them unless the customer asks by name. This fixes the v1.0 bug where the bot offered the out-of-stock white panjabi. Seeded on first run with: Red shirt (M) ৳850 stock 12, White panjabi (L) ৳1450 stock 0, Leather sandal ৳1200 stock 3. Your saved System prompt is kept as "Additional instructions" on top of the generated shop prompt (unless it is still the generic default).
+- **Orders tab (অর্ডার)** — order list, add manually, or create from a History entry (customer + platform prefilled). Total is auto-calculated: price × qty + delivery (Dhaka/outside toggle). Changing an order to CONFIRMED decrements that product's stock automatically. Statuses: NEW / CONFIRMED / DELIVERED / CANCELLED.
+- **History tab (ইনবক্স / ইতিহাস)** — every incoming message, sent reply, AI error, handover and closed-hours reply is saved (up to 200 entries, survives app restarts). Filter by platform, tap an entry for the full text, or create an order from it.
+- **Shop tab (দোকানের তথ্য)** — edit address, delivery charges (Dhaka ৳60 / outside ৳120), payment (bKash or COD), return days (3), open/close hours (10:00–22:00), the closed-hours reply message, and the handover keywords.
+- **Human handover** — if a message contains a handover word (default: মানুষ, মালিক, কল, ফোনে কথা, human, owner), the AI is not called; the event is logged as "Handover — owner needs to reply" and saved in History.
+- **Closed hours** — outside opening hours the bot sends the fixed closed message (no AI call) and logs it.
 
 ## Important behavior and limitations
 
@@ -28,14 +41,15 @@ Push to GitHub to run `.github/workflows/build-apk.yml`, or trigger it from Acti
 - Group detection uses Android's group-conversation extra and a title `Group: Sender` fallback. Notification formats vary by app and version; validate on each target app/device before relying on it.
 - The group-chat controls are applied to WhatsApp and WhatsApp Business group notifications. Other platforms use their available notification metadata and do not have a platform-specific group toggle in this first release.
 - A six-message in-memory conversation context is maintained per thread. It is cleared when the Android service process is killed.
-- Activity logs are in-memory and are cleared when the process is recreated. The clear button clears the visible dashboard list only.
+- Activity logs are in-memory and are cleared when the process is recreated. The clear button clears the visible dashboard list only. History (Inbox) is persisted separately and survives restarts.
 - The API key is stored in DataStore Preferences as requested. Preferences are app-private but are not encrypted by this implementation. Do not use a shared or compromised device; a production release should encrypt secrets with Android Keystore-backed encryption.
 - Auto-replies are sent automatically. The configured system prompt should instruct the model not to make commitments, disclose sensitive data, or handle financial, legal, medical or other high-impact decisions without the account owner's review.
 - Android may restrict background execution or notification actions. This implementation uses a `NotificationListenerService`, coroutine scope, bounded reply delay, deduplication and per-thread cooldown, but cannot guarantee delivery.
+- Orders are created manually or from History only — the bot does not auto-parse orders from chat text.
 
 ## Package details
 
 - Application ID: `com.replypilot.ai`
 - Min SDK: 26 (Android 8.0)
-- Target / compile SDK: 34
+- Target / compile SDK: 35
 - Java / Kotlin target: 17
