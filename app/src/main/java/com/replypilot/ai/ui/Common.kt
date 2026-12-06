@@ -1,11 +1,14 @@
 package com.replypilot.ai.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -15,16 +18,32 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-val Crimson = androidx.compose.ui.graphics.Color(0xFFFF3948)
-val Dark = androidx.compose.ui.graphics.Color(0xFF090909)
-val Panel = androidx.compose.ui.graphics.Color(0xFF171113)
+val Crimson = Color(0xFFFF3948)
+val Violet = Color(0xFF8B5CF6)
+val Lime = Color(0xFFC6F432)
+val Dark = Color(0xFF090909)
+val Panel = Color(0xFF171113)
+val PanelSoft = Color(0xFF221A20)
+
+val HeaderGradient = Brush.linearGradient(listOf(Crimson, Violet))
+val Green = Color(0xFF22C55E)
+val Amber = Color(0xFFF59E0B)
+val Red = Color(0xFFEF4444)
+val MutedBlue = Color(0xFF60A5FA)
 
 @Composable
 fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Panel),
+        shape = RoundedCornerShape(20.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, color = Crimson, style = MaterialTheme.typography.titleMedium)
             content()
         }
@@ -42,6 +61,71 @@ fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) 
 @Composable
 fun ConfigField(label: String, value: String, onChange: (String) -> Unit) {
     OutlinedTextField(value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+}
+
+/** Small coloured status pill. Green = Sent, amber = Handover, red = Error, blue = Closed. */
+@Composable
+fun StatusPill(status: String) {
+    val color = when (status) {
+        "SENT" -> Green
+        "HANDOVER" -> Amber
+        "ERROR" -> Red
+        "CLOSED" -> MutedBlue
+        "CONFIRMED" -> Green
+        "DELIVERED" -> MutedBlue
+        "CANCELLED" -> Red
+        else -> Color.Gray
+    }
+    val label = when (status) {
+        "SENT" -> "Sent"
+        "HANDOVER" -> "Handover"
+        "ERROR" -> "Error"
+        "CLOSED" -> "Closed"
+        "NEW" -> "New"
+        else -> status
+    }
+    Box(
+        modifier = Modifier.background(color, RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+fun StatCard(label: String, value: String, accent: Color) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = PanelSoft),
+        shape = RoundedCornerShape(20.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(value, style = MaterialTheme.typography.headlineMedium, color = accent)
+            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Stock badge: red when out of stock, amber when low (<= 3), green when in stock. */
+@Composable
+fun StockBadge(stock: Int) {
+    val color = when {
+        stock <= 0 -> Red
+        stock <= 3 -> Amber
+        else -> Green
+    }
+    val label = when {
+        stock <= 0 -> "স্টক নেই"
+        stock <= 3 -> "কম স্টক: $stock"
+        else -> "স্টক: $stock"
+    }
+    Box(
+        modifier = Modifier.background(color, RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall)
+    }
 }
 
 fun formatTime(millis: Long): String {

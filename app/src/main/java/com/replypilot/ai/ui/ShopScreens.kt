@@ -22,11 +22,13 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +40,7 @@ import com.replypilot.ai.data.OrdersRepository
 import com.replypilot.ai.data.Product
 import com.replypilot.ai.data.ShopInfo
 import com.replypilot.ai.data.ShopRepository
+import com.replypilot.ai.service.ActivityFeed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -48,6 +51,10 @@ fun ProductsScreen(shopRepository: ShopRepository, scope: CoroutineScope) {
     val products by shopRepository.products.collectAsState(initial = emptyList())
     var editTarget by remember { mutableStateOf<Product?>(null) }
     var showAdd by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val shownProducts = if (query.isBlank()) products else products.filter {
+        it.name.contains(query, ignoreCase = true) || it.note.contains(query, ignoreCase = true) || it.size.contains(query, ignoreCase = true)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -58,11 +65,16 @@ fun ProductsScreen(shopRepository: ShopRepository, scope: CoroutineScope) {
             Text("পণ্য", style = MaterialTheme.typography.headlineSmall, color = Crimson)
             Text("দাম বা স্টক বদলালে বটের উত্তরও নিজে থেকে বদলে যাবে। স্টক ০ হলে বট আর সেটা অফার করবে না।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
+            OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("পণ্য খুঁজুন") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(4.dp))
             Button(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) { Text("নতুন পণ্য যোগ করুন") }
         }
-        items(products, key = { it.id }) { product ->
+        items(shownProducts, key = { it.id }) { product ->
             SectionCard(product.name) {
-                Text("সাইজ: ${product.size} · দাম: ৳${product.priceTk} · স্টক: ${product.stock}")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("সাইজ: ${product.size} · দাম: ৳${product.priceTk}", modifier = Modifier.weight(1f))
+                    StockBadge(product.stock)
+                }
                 if (product.note.isNotBlank()) Text(product.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = { scope.launch { shopRepository.adjustStock(product.id, -1) } }) { Text("−1") }
@@ -72,8 +84,8 @@ fun ProductsScreen(shopRepository: ShopRepository, scope: CoroutineScope) {
                 }
             }
         }
-        if (products.isEmpty()) {
-            item { Text("কোনো পণ্য নেই। নতুন পণ্য যোগ করুন।") }
+        if (shownProducts.isEmpty()) {
+            item { Text("কোনো পণ্য পাওয়া যায়নি।") }
         }
     }
 
@@ -180,6 +192,7 @@ fun OrdersScreen(
         }
         items(orders, key = { it.id }) { order ->
             SectionCard("${order.productName} × ${order.qty} — ৳${order.totalTk}") {
+                Row(verticalAlignment = Alignment.CenterVertically) { StatusPill(order.status) }
                 Text("কাস্টমার: ${order.customer} (${order.platform})")
                 Text("ফোন: ${order.phone} · ঠিকানা: ${order.address}", style = MaterialTheme.typography.bodySmall)
                 Text("সময়: ${formatTime(order.timeMillis)} · স্ট্যাটাস: ${order.status}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -274,9 +287,23 @@ fun OrdersScreen(
 fun HistoryScreen(historyRepository: HistoryRepository, scope: CoroutineScope, onCreateOrder: (HistoryEntry) -> Unit) {
     val entries by historyRepository.entries.collectAsState(initial = emptyList())
     var filter by remember { mutableStateOf("All") }
+    var query by remember { mutableStateOf("") }
     var expandedId by remember { mutableStateOf<String?>(null) }
+    // The live log lives ONLY on this tab. Home never subscribes to ActivityFeed,
+    // so a log update never recomposes Home while the user scrolls there.
+    // Log state is isolated in this composable and posted on the main thread.
+    val logScope = rememberCoroutineScope()
+    var logLines by remember { mutableStateOf(ActivityFeed.snapshot()) }
+    var logVisible by remember { mutableStateOf(30) }
+    DisposableEffect(Unit) {
+        ActivityFeed.listener = { snapshot -> logScope.launch { logLines = snapshot } }
+        onDispose { ActivityFeed.listener = null }
+    }
     val platforms = listOf("All") + entries.map { it.platform }.distinct()
-    val shown = if (filter == "All") entries else entries.filter { it.platform == filter }
+    val shown = entries.filter {
+        (filter == "All" || it.platform == filter) &&
+            (query.isBlank() || it.text.contains(query, ignoreCase = true) || it.sender.contains(query, ignoreCase = true) || it.reply.contains(query, ignoreCase = true))
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -286,6 +313,9 @@ fun HistoryScreen(historyRepository: HistoryRepository, scope: CoroutineScope, o
         item {
             Text("ইনবক্স / ইতিহাস", style = MaterialTheme.typography.headlineSmall, color = Crimson)
             Text("অ্যাপ বন্ধ করলেও এই ইতিহাস থাকবে। যেকোনো মেসেজ থেকে অর্ডার বানানো যাবে।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("মেসেজ খুঁজুন") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 platforms.forEach { p ->
                     FilterChip(selected = filter == p, onClick = { filter = p }, label = { Text(p) })
@@ -293,9 +323,29 @@ fun HistoryScreen(historyRepository: HistoryRepository, scope: CoroutineScope, o
             }
             OutlinedButton(onClick = { scope.launch { historyRepository.clear() } }, modifier = Modifier.fillMaxWidth()) { Text("ইতিহাস মুছুন") }
         }
+        item {
+            Text("লাইভ লগ", style = MaterialTheme.typography.titleLarge)
+            Text("সর্বশেষ ${logLines.size}টি ঘটনা — ৩০টি করে দেখানো হচ্ছে।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        items(logLines.take(logVisible), key = { it }) { line ->
+            Text(line, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp))
+        }
+        if (logLines.isEmpty()) {
+            item { Text("এখনো কোনো লাইভ লগ নেই।", style = MaterialTheme.typography.bodySmall) }
+        } else if (logLines.size > logVisible) {
+            item {
+                OutlinedButton(onClick = { logVisible += 30 }, modifier = Modifier.fillMaxWidth()) {
+                    Text("আরও দেখুন (${logLines.size - logVisible}টি বাকি)")
+                }
+            }
+        }
+        item { Text("সংরক্ষিত ইতিহাস", style = MaterialTheme.typography.titleLarge) }
         items(shown, key = { it.id }) { entry ->
-            SectionCard("${entry.platform} · ${entry.sender} · ${entry.status}") {
-                Text(formatTime(entry.timeMillis), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SectionCard("${entry.platform} · ${entry.sender}") {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(formatTime(entry.timeMillis), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    StatusPill(entry.status)
+                }
                 Text("মেসেজ: ${entry.text}")
                 if (expandedId == entry.id) {
                     if (entry.reply.isNotBlank()) Text("উত্তর: ${entry.reply}")
@@ -306,7 +356,7 @@ fun HistoryScreen(historyRepository: HistoryRepository, scope: CoroutineScope, o
             }
         }
         if (shown.isEmpty()) {
-            item { Text("এখনো কোনো ইতিহাস নেই।") }
+            item { Text("কোনো ইতিহাস নেই।") }
         }
     }
 }
@@ -317,8 +367,11 @@ fun HistoryScreen(historyRepository: HistoryRepository, scope: CoroutineScope, o
 fun ShopInfoScreen(shopRepository: ShopRepository, scope: CoroutineScope) {
     val shopInfo by shopRepository.shopInfo.collectAsState(initial = ShopInfo())
     var draft by remember { mutableStateOf(shopInfo) }
-    var saveMessage by remember { mutableStateOf("") }
-    LaunchedEffect(shopInfo) { draft = shopInfo }
+    var draftDirty by remember { mutableStateOf(false) }
+    fun setDraft(next: ShopInfo) { draft = next; draftDirty = true }
+    // Initialise only until the user starts editing; re-applying on every
+    // emission reset the form while typing.
+    LaunchedEffect(shopInfo) { if (!draftDirty) draft = shopInfo }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -331,30 +384,31 @@ fun ShopInfoScreen(shopRepository: ShopRepository, scope: CoroutineScope) {
         }
         item {
             SectionCard("দোকান") {
-                ConfigField("ঠিকানা", draft.address) { draft = draft.copy(address = it) }
-                ConfigField("ডেলিভারি চার্জ — ঢাকা (৳)", draft.deliveryDhaka.toString()) { draft = draft.copy(deliveryDhaka = it.toIntOrNull()?.coerceAtLeast(0) ?: draft.deliveryDhaka) }
-                ConfigField("ডেলিভারি চার্জ — ঢাকার বাইরে (৳)", draft.deliveryOutside.toString()) { draft = draft.copy(deliveryOutside = it.toIntOrNull()?.coerceAtLeast(0) ?: draft.deliveryOutside) }
-                ConfigField("পেমেন্ট", draft.payment) { draft = draft.copy(payment = it) }
-                ConfigField("রিটার্ন (দিন)", draft.returnDays.toString()) { draft = draft.copy(returnDays = it.toIntOrNull()?.coerceAtLeast(0) ?: draft.returnDays) }
+                ConfigField("ঠিকানা", draft.address) { setDraft(draft.copy(address = it)) }
+                ConfigField("ডেলিভারি চার্জ — ঢাকা (৳)", draft.deliveryDhaka.toString()) { setDraft(draft.copy(deliveryDhaka = it.toIntOrNull()?.coerceAtLeast(0) ?: draft.deliveryDhaka)) }
+                ConfigField("ডেলিভারি চার্জ — ঢাকার বাইরে (৳)", draft.deliveryOutside.toString()) { setDraft(draft.copy(deliveryOutside = it.toIntOrNull()?.coerceAtLeast(0) ?: draft.deliveryOutside)) }
+                ConfigField("পেমেন্ট", draft.payment) { setDraft(draft.copy(payment = it)) }
+                ConfigField("রিটার্ন (দিন)", draft.returnDays.toString()) { setDraft(draft.copy(returnDays = it.toIntOrNull()?.coerceAtLeast(0) ?: draft.returnDays)) }
             }
         }
         item {
             SectionCard("খোলার সময়") {
-                ConfigField("খোলে (ঘণ্টা, 0-23)", draft.openHour.toString()) { draft = draft.copy(openHour = it.toIntOrNull()?.coerceIn(0, 23) ?: draft.openHour) }
-                ConfigField("বন্ধ হয় (ঘণ্টা, 0-23)", draft.closeHour.toString()) { draft = draft.copy(closeHour = it.toIntOrNull()?.coerceIn(0, 23) ?: draft.closeHour) }
-                OutlinedTextField(value = draft.closedMessage, onValueChange = { draft = draft.copy(closedMessage = it) }, label = { Text("বন্ধ থাকলে উত্তর") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                ConfigField("খোলে (ঘণ্টা, 0-23)", draft.openHour.toString()) { setDraft(draft.copy(openHour = it.toIntOrNull()?.coerceIn(0, 23) ?: draft.openHour)) }
+                ConfigField("বন্ধ হয় (ঘণ্টা, 0-23)", draft.closeHour.toString()) { setDraft(draft.copy(closeHour = it.toIntOrNull()?.coerceIn(0, 23) ?: draft.closeHour)) }
+                OutlinedTextField(value = draft.closedMessage, onValueChange = { setDraft(draft.copy(closedMessage = it)) }, label = { Text("বন্ধ থাকলে উত্তর") }, minLines = 2, modifier = Modifier.fillMaxWidth())
             }
         }
         item {
             SectionCard("মানুষের হাতে দেওয়া") {
                 Text("কাস্টমার এই শব্দগুলোর যেকোনো একটা লিখলে বট উত্তর দেবে না, মালিককে জানাবে।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(value = draft.handoverKeywords, onValueChange = { draft = draft.copy(handoverKeywords = it) }, label = { Text("শব্দ (কমা দিয়ে আলাদা করুন)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = draft.handoverKeywords, onValueChange = { setDraft(draft.copy(handoverKeywords = it)) }, label = { Text("শব্দ (কমা দিয়ে আলাদা করুন)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
             }
         }
         item {
             Button(onClick = {
                 scope.launch {
                     shopRepository.saveShopInfo(draft)
+                    draftDirty = false
                     saveMessage = "সেভ হয়েছে"
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("সেভ করুন") }

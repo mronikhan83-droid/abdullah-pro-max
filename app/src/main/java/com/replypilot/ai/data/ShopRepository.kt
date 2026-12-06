@@ -3,8 +3,10 @@ package com.replypilot.ai.data
 import android.content.Context
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,12 +50,12 @@ class ShopRepository(private val context: Context) {
     val products: Flow<List<Product>> = context.shopStore.data.map { prefs: Preferences ->
         val raw = prefs[Keys.products].orEmpty()
         if (raw.isBlank()) defaultProducts() else parseProducts(raw)
-    }
+    }.flowOn(Dispatchers.IO)
 
     val shopInfo: Flow<ShopInfo> = context.shopStore.data.map { prefs: Preferences ->
         val raw = prefs[Keys.shop].orEmpty()
         if (raw.isBlank()) ShopInfo() else parseShopInfo(raw)
-    }
+    }.flowOn(Dispatchers.IO)
 
     suspend fun currentProducts(): List<Product> = products.first()
     suspend fun currentShopInfo(): ShopInfo = shopInfo.first()
