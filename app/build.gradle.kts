@@ -58,6 +58,19 @@ tasks.register("generateLauncherIcon") {
     }
 }
 
+// v1.5.1 second build fix (Run #14, WorkValidationException): the icon
+// output dir is a registered res source dir, so generate*Resources and
+// map*SourceSetPaths consume it — Gradle 8.9 validates that and fails the
+// build when no explicit dependency edge exists from the consumers to the
+// producer. Hooking only merge*Resources was NOT enough. These explicit
+// dependsOn edges cover both debug and release variants
+// (generateDebugResources, generateReleaseResources, mapDebugSourceSetPaths,
+// mapReleaseSourceSetPaths). matching().configureEach() also applies to the
+// tasks AGP adds later in configuration. The merge hook below is kept too.
+tasks.matching { it.name.matches(Regex("generate.*Resources|map.*SourceSetPaths")) }.configureEach {
+    dependsOn("generateLauncherIcon")
+}
+
 // Generate the icon before any resource merging, so the PNGs are present when
 // AGP merges resources. configureEach also matches the merge tasks AGP adds
 // later in configuration, which a plain tasks.named("preBuild") cannot rely on.
