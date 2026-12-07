@@ -1,3 +1,15 @@
+// v1.5.1 build fix: in a Gradle Kotlin DSL script, fully-qualified java.*
+// references do NOT resolve — `java` in script scope is the Java plugin
+// extension, so `java.util` / `java.awt` / `java.io` / `javax.imageio` fail
+// with "Unresolved reference" (13 errors, Run #13). These explicit imports
+// must stay at the top, before the plugins block, and the task below uses
+// the simple names (Base64, BufferedImage, RenderingHints, File, ImageIO).
+import java.util.Base64
+import java.awt.image.BufferedImage
+import java.awt.RenderingHints
+import java.io.File
+import javax.imageio.ImageIO
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -26,22 +38,22 @@ tasks.register("generateLauncherIcon") {
             .find(text)?.groupValues?.get(1)
             ?: error("LogoData PARTS array not found in LogoData.kt")
         val base64 = Regex("\"([^\"]+)\"").findAll(partsBlock).joinToString("") { it.groupValues[1] }
-        val bytes = java.util.Base64.getDecoder().decode(base64)
-        val source = javax.imageio.ImageIO.read(bytes.inputStream())
+        val bytes = Base64.getDecoder().decode(base64)
+        val source = ImageIO.read(bytes.inputStream())
             ?: error("Could not decode the JDH logo PNG from LogoData.kt")
         val densities = mapOf("mdpi" to 48, "hdpi" to 72, "xhdpi" to 96, "xxhdpi" to 144, "xxxhdpi" to 192)
         val outRoot = launcherIconDir.get().asFile
         for ((density, size) in densities) {
-            val scaled = java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_RGB)
+            val scaled = BufferedImage(size, size, BufferedImage.TYPE_INT_RGB)
             val g = scaled.createGraphics()
-            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC)
-            g.setRenderingHint(java.awt.RenderingHints.KEY_RENDERING, java.awt.RenderingHints.VALUE_RENDER_QUALITY)
-            g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+            g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
             g.drawImage(source, 0, 0, size, size, null)
             g.dispose()
-            val dir = java.io.File(outRoot, "mipmap-$density").apply { mkdirs() }
-            javax.imageio.ImageIO.write(scaled, "png", java.io.File(dir, "ic_launcher.png"))
-            javax.imageio.ImageIO.write(scaled, "png", java.io.File(dir, "ic_launcher_round.png"))
+            val dir = File(outRoot, "mipmap-$density").apply { mkdirs() }
+            ImageIO.write(scaled, "png", File(dir, "ic_launcher.png"))
+            ImageIO.write(scaled, "png", File(dir, "ic_launcher_round.png"))
         }
     }
 }
