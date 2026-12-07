@@ -79,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
 import com.replypilot.ai.data.AppSettings
 import com.replypilot.ai.data.GENERIC_SYSTEM_PROMPT
 import com.replypilot.ai.data.ListenerStatus
@@ -93,9 +94,11 @@ import com.replypilot.ai.data.TrainingRepository
 import com.replypilot.ai.data.buildEffectivePrompt
 import com.replypilot.ai.data.findTrainedAnswer
 import com.replypilot.ai.service.ActivityFeed
+import com.replypilot.ai.service.KeepAliveService
 import com.replypilot.ai.service.MultiAppReplyListenerService
 import com.replypilot.ai.model.SupportedPlatform
 import com.replypilot.ai.network.AiReplyClient
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -142,6 +145,9 @@ class MainActivity : ComponentActivity() {
                 ReplyPilotDashboard(repository, shopRepository, historyRepository, ordersRepository, listenerStatusRepository, trainingRepository)
             }
         }
+        // v1.5.1: start the keep-alive foreground service on launch too, so the
+        // bot survives the app being swiped away.
+        ensureKeepAlive()
     }
 
     // v1.3.2: every time the app comes to the foreground, force a rebind if the
@@ -150,8 +156,27 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         requestListenerRebind(this)
+        ensureKeepAlive()
         // v1.5.0: refresh the shop data from Supabase when the app opens (no-op if not signed in).
         com.replypilot.ai.data.SupabaseSync.get(applicationContext).pullInBackground()
+    }
+
+    // v1.5.1: (re)start the keep-alive foreground service whenever the app is
+    // opened, if the toggle is ON and notification access is enabled. The
+    // service itself rebinds the listener on start, so a dead binding is
+    // revived here too — without waiting for the owner to open the app, which
+    // is what the old requestRebind-on-resume path depended on.
+    private fun ensureKeepAlive() {
+        lifecycleScope.launch {
+            try {
+                val s = SettingsRepository(applicationContext).settings.first()
+                if (!s.keepAliveEnabled) return@launch
+                val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty()
+                if (enabled.contains(packageName)) KeepAliveService.start(this@MainActivity)
+            } catch (e: Exception) {
+                ActivityFeed.add("Keep-alive start failed: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
     }
 }
 
@@ -264,16 +289,17 @@ private fun ReplyPilotDashboard(
                 label = "shineShift"
             )
             val shineBrush = Brush.linearGradient(
-                colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.07f), Color.Transparent),
+                colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.10f), Color.Transparent),
                 start = androidx.compose.ui.geometry.Offset(shineShift * 900f - 300f, 0f),
                 end = androidx.compose.ui.geometry.Offset(shineShift * 900f + 100f, 300f)
             )
             Box(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                    .shadow(10.dp, RoundedCornerShape(20.dp), spotColor = Silver.copy(alpha = 0.28f), ambientColor = Silver.copy(alpha = 0.10f))
                     .clip(RoundedCornerShape(20.dp))
                     .background(CardGradient)
                     .background(shineBrush)
-                    .border(1.dp, Silver.copy(alpha = 0.22f), RoundedCornerShape(20.dp))
+                    .border(1.dp, Silver.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -339,14 +365,20 @@ private fun ReplyPilotDashboard(
                 }
             }
             if (!showSettings) {
-                NavigationBar(containerColor = Panel) {
-                    tabs.forEachIndexed { index, item ->
-                        NavigationBarItem(
-                            selected = tab == index,
-                            onClick = { tab = index },
-                            icon = { Icon(item.icon, contentDescription = item.title) },
-                            label = { Text(item.title) }
-                        )
+                Column {
+                    Box(
+                        Modifier.fillMaxWidth().height(1.dp)
+                            .background(HairlineGradient)
+                    )
+                    NavigationBar(containerColor = Panel) {
+                        tabs.forEachIndexed { index, item ->
+                            NavigationBarItem(
+                                selected = tab == index,
+                                onClick = { tab = index },
+                                icon = { Icon(item.icon, contentDescription = item.title) },
+                                label = { Text(item.title) }
+                            )
+                        }
                     }
                 }
             }
@@ -409,7 +441,8 @@ private fun HomeTab(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("আজকের হিসাব", style = MaterialTheme.typography.titleLarge)
+                // v1.5.0: metallic gradient section title.
+                Text("আজকের হিসাব", style = MaterialTheme.typography.titleLarge.copy(brush = TitleGradient, letterSpacing = 0.5.sp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.weight(1f)) { StatCard("আজ মেসেজ", todayHistory.size.toString(), Silver) }
                     Box(Modifier.weight(1f)) { StatCard("উত্তর পাঠানো", todaySent.toString(), Green) }
@@ -550,7 +583,7 @@ private fun HomeTab(
                 }
             }
         }
-        item { Text("ReplyPilot AI · v1.4.1 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+        item { Text("ReplyPilot AI · v1.5.1 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
         item { Spacer(Modifier.height(8.dp)) }
     }
 }

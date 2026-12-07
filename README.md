@@ -1,4 +1,4 @@
-# ReplyPilot AI — v1.4.1 (JDH Fashion)
+# ReplyPilot AI — v1.5.1 (JDH Fashion)
 
 A Kotlin + Jetpack Compose notification-listener auto-reply application for WhatsApp, WhatsApp Business, Facebook Messenger, Telegram and TikTok — now with a shop dashboard for JDH Fashion: Products, Orders, History (inbox) and Shop info tabs.
 
@@ -24,6 +24,38 @@ Push to GitHub to run `.github/workflows/build-apk.yml`, or trigger it from Acti
    - API Key: your Gemini API key (starts with `AIza...`). A Gemini key does **not** work on OpenRouter; for OpenRouter use an `sk-or-v1-...` key with `https://openrouter.ai/api/v1/chat/completions` and model `google/gemini-2.5-flash`.
 4. Configure platform and group-chat switches, ignored contacts and reply delay.
 5. Save settings, then enable Master automation.
+
+## v1.5.0 — launcher icon is the JDH logo + premium graphics overhaul
+
+**The problem (Abdullah's home-screen screenshot, 2026-12-07 08:17 Dhaka).** The app icon on the phone was the default Android robot on a red grid: `AndroidManifest.xml` had no `android:icon` / `android:roundIcon`, so the launcher showed the default. The real JDH logo (silver "JDH FASHION" wordmark in a white circle on black) was only used inside the app.
+
+**How the icon is built — no binary file is pushed.** The GitHub snapshot push carries UTF-8 text only and rejects binary files, so no `.png` mipmap can be pushed (this is why v1.2.0 embedded the logo as Base64 in `data/LogoData.kt`). Instead, a Gradle task in `app/build.gradle.kts` generates the icon at build time:
+- `generateLauncherIcon` runs before resource merging (hooked onto every `merge*Resources` task). It reads `LogoData.kt`, extracts all quoted Base64 chunks from the `PARTS` array, joins and decodes them into the 384×384 logo PNG, then downscales it with bicubic interpolation into the standard launcher densities — mdpi 48, hdpi 72, xhdpi 96, xxhdpi 144, xxxhdpi 192 — as `ic_launcher.png` **and** `ic_launcher_round.png` under `build/generated/launcher-icon/res/mipmap-<density>/`, registered as an extra res source dir. Only JDK/Gradle built-ins are used (`java.util.Base64`, `javax.imageio`); no new dependencies or plugins.
+- The logo is a white ring + "JDH FASHION" on black with the ring nearly touching the frame edges (verified locally: the decoded PNG is a valid 384×384 image, corners black, ring intact), so it survives both the square and the round launcher masks unchanged — the same PNG is used for both icons, with no padding border.
+- `AndroidManifest.xml` now sets `android:icon="@mipmap/ic_launcher"` and `android:roundIcon="@mipmap/ic_launcher_round"` on the `<application>`. The generated PNGs live under `build/` (gitignored) and are never pushed — only the task code (text) is in the repo.
+- After installing, the home-screen icon changes from the Android robot to the black JDH logo. If the launcher caches the old icon, restart the phone or remove and re-add the icon.
+
+**Graphics overhaul (built-ins only, black/silver theme kept):**
+- New shared `ScreenTitle` — metallic gradient title, muted subtitle and a silver underline — now used on the Products, Orders, History and Shop screens (the Settings title uses the same gradient).
+- `SectionCard` titles are metallic gradient text with a hairline glow across the top edge of the card.
+- `StatCard` values are metallic gradient text (accent fading to white).
+- `GradientButton` has a metallic sheen (bright on top, fading to a dark edge) and a silver shadow.
+- `StatusPill` and `StockBadge` gained a thin white border for definition.
+- Header card: stronger shine sweep and a silver shadow lift; bottom navigation bar has a fading silver hairline above it; "আজকের হিসাব" is gradient text.
+- No functionality, labels or navigation changed; reply path, Settings screen, AI Training and listener logic untouched; all scroll-hang fixes kept.
+
+## v1.5.1 — the phone cannot kill the app anymore (keep-alive foreground service + boot receiver)
+
+**The problem (Abdullah's screenshots, 2026-12-07 08:52 Dhaka).** The app worked at 07:20 (live log: "লাল শার্ট একটা" → Sent order confirmation; "ক্যাশ ডেলিভারে দিবে" → Sent COD confirmation; stats 10 messages / 8 sent / 0 errors), but a new TikTok message "লাল শার্ট আছে" at 08:52 got NO reply. Listener Status showed Connected 07:11 but the last notification frozen at 07:21 (com.xiaomi.discover, total 21). So MIUI killed the listener service process after 07:21 and nothing revived it — `requestRebind()` only runs when the user OPENS the app, which he did not do between 07:21 and 08:52.
+
+**The fix — KeepAliveService (new `service/KeepAliveService.kt`).** A foreground service with `foregroundServiceType="remoteMessaging"` (this app replies to messages via RemoteInput; the matching `FOREGROUND_SERVICE_REMOTE_MESSAGING` permission is declared). It shows ONE quiet, low-priority persistent notification — "ReplyPilot চালু আছে / অটো-রিপ্লাই সক্রিয়" with the JDH logo — tapping it opens the app. A foreground service is the highest-priority background state short of the foreground app, so MIUI cannot silently kill it the way it killed the bare listener. It returns `START_STICKY` (the system restarts it if it is killed anyway) and calls `NotificationListenerService.requestRebind()` when it starts, so a dead listener binding is revived immediately. It never touches the reply path and never blocks the listener thread.
+- Started from `MainActivity` onCreate/onResume when notification access is enabled and the toggle is ON, and from `MultiAppReplyListenerService.onListenerConnected()` (best effort — a refusal is logged to the feed, the listener still works).
+- New toggle in Settings → AUTOMATION CONTROLS: "ব্যাকগ্রাউন্ডে সবসময় চালু রাখুন" (default ON, new `keepAliveEnabled` setting). Saving the toggle starts/stops the service right away.
+- New `service/BootReceiver.kt` + `RECEIVE_BOOT_COMPLETED`: after a phone restart (or an app update, `MY_PACKAGE_REPLACED`), the keep-alive service is started again by itself when the toggle is ON and notification access is enabled.
+
+**Speed — verified, not changed.** The reply path processes a notification immediately on arrival: `onNotificationPosted` → `processNotification` with no delay before the AI call. The configured reply delay (default 2500 ms) applies only BEFORE SENDING (closed-hours, trained answer, AI reply). The trained-answer fast path (no API call) and the 15 s AI timeouts are unchanged, and nothing in the new keep-alive path adds delay or blocks the listener thread.
+
+**Also in this build:** the local v1.5.0 work (launcher-icon Gradle task + graphics overhaul) is included, rebased onto the user's own `f759ccb` "Add Supabase sync" commit — its Supabase lines are preserved verbatim and untouched.
 
 ## v1.4.1 — compact header card + more beautiful graphics
 

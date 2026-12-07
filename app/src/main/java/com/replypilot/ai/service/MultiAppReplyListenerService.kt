@@ -111,6 +111,16 @@ class MultiAppReplyListenerService : NotificationListenerService() {
             } catch (e: Exception) {
                 ActivityFeed.add("Listener status save failed: ${e.message}")
             }
+            // v1.5.1: the listener is alive right now — anchor the keep-alive
+            // foreground service to it, so the process is not killed again
+            // minutes later. Best effort only: if the toggle is OFF or the
+            // system refuses a background foreground-service start, the
+            // listener itself still works; the log line explains it.
+            try {
+                if (settingsRepository.settings.first().keepAliveEnabled) KeepAliveService.start(applicationContext)
+            } catch (e: Exception) {
+                ActivityFeed.add("Keep-alive start failed: ${e.message ?: e.javaClass.simpleName}")
+            }
         }
     }
 

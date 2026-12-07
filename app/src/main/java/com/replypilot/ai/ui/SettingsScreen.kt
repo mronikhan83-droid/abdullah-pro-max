@@ -52,6 +52,7 @@ import com.replypilot.ai.data.AppSettings
 import com.replypilot.ai.data.SettingsRepository
 import com.replypilot.ai.data.TrainedAnswer
 import com.replypilot.ai.data.TrainingRepository
+import com.replypilot.ai.service.KeepAliveService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -99,7 +100,7 @@ fun SettingsScreen(
                 // v1.4.1: weight + one-line subtitle with ellipsis — the subtitle
                 // used to wrap into two lines on narrow screens.
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("সেটিংস", style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text("সেটিংস", style = MaterialTheme.typography.headlineSmall.copy(brush = TitleGradient), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Text("অটোমেশন, AI আর ট্রেনিং — সব এক জায়গায়", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
@@ -125,6 +126,15 @@ fun SettingsScreen(
         item {
             SectionCard("AUTOMATION CONTROLS") {
                 SettingSwitch("Master automation", draft.masterEnabled) { setDraft(draft.copy(masterEnabled = it)) }
+                HorizontalDivider()
+                // v1.5.1: keep the bot alive in the background. ON = a quiet
+                // persistent notification ("ReplyPilot চালু আছে") stays up and
+                // the phone cannot silently kill the listener — the app keeps
+                // answering even after being swiped away or the phone resting
+                // for hours. OFF = no foreground service; the old behaviour
+                // (listener revived only when the app is opened) returns.
+                SettingSwitch("ব্যাকগ্রাউন্ডে সবসময় চালু রাখুন", draft.keepAliveEnabled) { setDraft(draft.copy(keepAliveEnabled = it)) }
+                Text("চালু থাকলে উপরে একটা ছোট নোটিফিকেশন সবসময় থাকবে (\"ReplyPilot চালু আছে\") — এটা থাকলেই বট জীবিত আছে। অ্যাপ বন্ধ করে দিলেও, ফোন রিস্টার্টের পরেও অটো-রিপ্লাই চলবে।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider()
                 SettingSwitch("WhatsApp", draft.whatsappEnabled) { setDraft(draft.copy(whatsappEnabled = it)) }
                 SettingSwitch("WhatsApp Business", draft.whatsappBusinessEnabled) { setDraft(draft.copy(whatsappBusinessEnabled = it)) }
@@ -155,6 +165,9 @@ fun SettingsScreen(
                     scope.launch {
                         settingsRepository.update { draft }
                         draftDirty = false
+                        // v1.5.1: apply the keep-alive toggle right away — start
+                        // the foreground service when it is ON, stop it when OFF.
+                        if (draft.keepAliveEnabled) KeepAliveService.start(context) else KeepAliveService.stop(context)
                         saveMessage = "Settings saved"
                     }
                 }, modifier = Modifier.fillMaxWidth())
@@ -168,7 +181,7 @@ fun SettingsScreen(
         item {
             TrainingSection(trainingRepository, scope)
         }
-        item { Text("ReplyPilot AI · v1.5.0 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+        item { Text("ReplyPilot AI · v1.5.1 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
         item { Spacer(Modifier.height(8.dp)) }
     }
 }

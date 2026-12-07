@@ -29,7 +29,11 @@ data class AppSettings(
     val modelName: String = "google/gemini-2.5-flash",
     val systemPrompt: String = GENERIC_SYSTEM_PROMPT,
     val replyDelayMs: Long = 2500L,
-    val ignoredContactsCsv: String = ""
+    val ignoredContactsCsv: String = "",
+    // v1.5.1: keep the foreground keep-alive service running so MIUI cannot
+    // silently kill the listener. Default ON — the owner can turn it off in
+    // Settings ("ব্যাকগ্রাউন্ডে সবসময় চালু রাখুন").
+    val keepAliveEnabled: Boolean = true
 ) {
     fun isPlatformEnabled(platform: SupportedPlatform): Boolean = when (platform) {
         SupportedPlatform.WHATSAPP -> whatsappEnabled
@@ -57,6 +61,7 @@ class SettingsRepository(private val context: Context) {
         val prompt = stringPreferencesKey("systemPrompt")
         val delay = longPreferencesKey("replyDelayMs")
         val ignored = stringPreferencesKey("ignoredContactsCsv")
+        val keepAlive = booleanPreferencesKey("keepAliveEnabled")
     }
 
     val settings: Flow<AppSettings> = context.replyPilotStore.data.map { p ->
@@ -75,7 +80,8 @@ class SettingsRepository(private val context: Context) {
             modelName = p[Keys.model] ?: "google/gemini-2.5-flash",
             systemPrompt = p[Keys.prompt] ?: AppSettings().systemPrompt,
             replyDelayMs = p[Keys.delay] ?: 2500L,
-            ignoredContactsCsv = p[Keys.ignored] ?: ""
+            ignoredContactsCsv = p[Keys.ignored] ?: "",
+            keepAliveEnabled = p[Keys.keepAlive] ?: true
         )
     }.catch {
         // v1.3.1: a corrupt/unreadable settings file must not silently kill
@@ -102,7 +108,8 @@ class SettingsRepository(private val context: Context) {
                 modelName = prefs[Keys.model] ?: AppSettings().modelName,
                 systemPrompt = prefs[Keys.prompt] ?: AppSettings().systemPrompt,
                 replyDelayMs = prefs[Keys.delay] ?: 2500L,
-                ignoredContactsCsv = prefs[Keys.ignored] ?: ""
+                ignoredContactsCsv = prefs[Keys.ignored] ?: "",
+                keepAliveEnabled = prefs[Keys.keepAlive] ?: true
             )
             val s = transform(old)
             prefs[Keys.master] = s.masterEnabled
@@ -120,6 +127,7 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.prompt] = s.systemPrompt
             prefs[Keys.delay] = s.replyDelayMs
             prefs[Keys.ignored] = s.ignoredContactsCsv
+            prefs[Keys.keepAlive] = s.keepAliveEnabled
         }
     }
 }

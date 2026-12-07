@@ -12,6 +12,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -75,12 +77,45 @@ val Amber = Color(0xFFF59E0B)
 val Red = Color(0xFFEF4444)
 val MutedBlue = Color(0xFF60A5FA)
 
+/** v1.5.0: silver-white metallic gradient for screen/section titles, and a
+ *  hairline that fades silver in the middle and out at the edges — used as a
+ *  polished top edge on cards and under the bottom navigation bar. */
+val TitleGradient = Brush.horizontalGradient(
+    listOf(Color(0xFFFFFFFF), Color(0xFFD9D9D9), Color(0xFF8A8A8A))
+)
+val HairlineGradient = Brush.horizontalGradient(
+    listOf(Color.Transparent, Color(0xFFD9D9D9).copy(alpha = 0.65f), Color.Transparent)
+)
+
+/** v1.5.0: shared screen header — gradient title, muted subtitle and a short
+ *  silver underline. Replaces the duplicated title+subtitle pairs on the
+ *  Products / Orders / History / Shop screens. */
+@Composable
+fun ScreenTitle(title: String, subtitle: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.headlineSmall.copy(brush = TitleGradient, letterSpacing = 0.5.sp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = SilverMid)
+        Box(
+            Modifier
+                .size(36.dp, 3.dp)
+                .background(HeaderGradient, RoundedCornerShape(2.dp))
+        )
+    }
+}
+
 /** v1.4.0: premium card — diagonal silver gradient, thin silver border and a
  *  short silver underline under the title instead of a flat panel.
  *  v1.4.1: tighter 20dp corners and 16dp padding to match the compact header,
  *  and the title is capped at one line with ellipsis — a long product/order
  *  name used to wrap into several lines here, the same class of bug as the
- *  header title. */
+ *  header title.
+ *  v1.5.0: the title is now metallic gradient text and a hairline glow runs
+ *  across the top edge of the card. */
 @Composable
 fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(
@@ -91,20 +126,25 @@ fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Box(Modifier.background(CardGradient)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    title,
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium.copy(letterSpacing = 0.8.sp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                 Box(
-                    Modifier
-                        .size(36.dp, 3.dp)
-                        .background(HeaderGradient, RoundedCornerShape(2.dp))
+                    Modifier.fillMaxWidth().height(1.dp)
+                        .background(HairlineGradient)
                 )
-                content()
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleMedium.copy(brush = TitleGradient, letterSpacing = 0.8.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Box(
+                        Modifier
+                            .size(36.dp, 3.dp)
+                            .background(HeaderGradient, RoundedCornerShape(2.dp))
+                    )
+                    content()
+                }
             }
         }
     }
@@ -112,7 +152,9 @@ fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
 
 /** v1.4.0: primary action button — silver gradient pill with black text and a
  *  springy press. The Material3 Button is transparent; the gradient lives in
- *  the inner box and is clipped to the pill shape. */
+ *  the inner box and is clipped to the pill shape.
+ *  v1.5.0: metallic sheen — a soft white highlight sweeps the top half of the
+ *  pill and a silver shadow lifts it off the black background. */
 @Composable
 fun GradientButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -133,7 +175,9 @@ fun GradientButton(text: String, onClick: () -> Unit, modifier: Modifier = Modif
             disabledContentColor = SilverDark
         ),
         contentPadding = PaddingValues(0.dp),
-        modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+        modifier = modifier
+            .shadow(8.dp, RoundedCornerShape(20.dp), spotColor = Silver.copy(alpha = 0.35f), ambientColor = Silver.copy(alpha = 0.12f))
+            .graphicsLayer { scaleX = scale; scaleY = scale }
     ) {
         Box(
             Modifier
@@ -143,10 +187,26 @@ fun GradientButton(text: String, onClick: () -> Unit, modifier: Modifier = Modif
                     else Brush.linearGradient(listOf(SilverDark, SilverDark)),
                     RoundedCornerShape(20.dp)
                 )
-                .padding(vertical = 13.dp),
-            contentAlignment = Alignment.Center
         ) {
-            Text(text, style = MaterialTheme.typography.titleMedium)
+            // Metallic sheen: bright on top, fading to a soft dark edge below.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.28f),
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.10f)
+                            )
+                        ),
+                        RoundedCornerShape(20.dp)
+                    )
+                    .padding(vertical = 13.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text, style = MaterialTheme.typography.titleMedium)
+            }
         }
     }
 }
@@ -192,6 +252,7 @@ fun StatusPill(status: String) {
     Box(
         modifier = Modifier
             .background(color, RoundedCornerShape(20.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
             .padding(horizontal = 10.dp, vertical = 4.dp)
             .animateContentSize(),
         contentAlignment = Alignment.Center
@@ -234,6 +295,7 @@ fun StatCard(label: String, value: String, accent: Color) {
         // v1.3.1: diagonal silver gradient under the slow shimmer sweep.
         // v1.4.0: a thin accent strip across the top of the card.
         // v1.4.1: 20dp corners + 14dp padding to match the compact header.
+        // v1.5.0: the value is metallic gradient text (accent fading to white).
         Box(Modifier.background(CardGradient).background(shimmerBrush)) {
             Column {
                 Box(
@@ -241,7 +303,12 @@ fun StatCard(label: String, value: String, accent: Color) {
                         .background(Brush.horizontalGradient(listOf(Color.Transparent, accent.copy(alpha = 0.9f), Color.Transparent)))
                 )
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(value, style = MaterialTheme.typography.headlineMedium, color = accent)
+                    Text(
+                        value,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            brush = Brush.horizontalGradient(listOf(accent, Color.White))
+                        )
+                    )
                     Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -263,7 +330,10 @@ fun StockBadge(stock: Int) {
         else -> "স্টক: $stock"
     }
     Box(
-        modifier = Modifier.background(color, RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+        modifier = Modifier
+            .background(color, RoundedCornerShape(20.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall)
