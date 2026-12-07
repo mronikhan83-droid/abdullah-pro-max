@@ -38,11 +38,17 @@ class HistoryRepository(private val context: Context) {
     suspend fun add(entry: HistoryEntry) {
         val current = entries.first()
         val updated = (listOf(entry) + current).take(MAX_ENTRIES)
-        context.historyStore.edit { prefs: MutablePreferences -> prefs[Keys.entries] = toJson(updated) }
+        replaceLocal(updated)
+        if (entry.status != "SKIPPED") SupabaseSync.get(context).markChanged(SupabaseSync.KIND_HISTORY)
+    }
+
+    suspend fun replaceLocal(list: List<HistoryEntry>) {
+        context.historyStore.edit { prefs: MutablePreferences -> prefs[Keys.entries] = toJson(list) }
     }
 
     suspend fun clear() {
-        context.historyStore.edit { prefs: MutablePreferences -> prefs[Keys.entries] = "[]" }
+        replaceLocal(emptyList())
+        SupabaseSync.get(context).markChanged(SupabaseSync.KIND_HISTORY)
     }
 
     private fun parse(raw: String): List<HistoryEntry> {

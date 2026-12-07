@@ -163,9 +163,12 @@ fun SettingsScreen(
             }
         }
         item {
+            SupabaseSection(scope)
+        }
+        item {
             TrainingSection(trainingRepository, scope)
         }
-        item { Text("ReplyPilot AI · v1.4.1 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+        item { Text("ReplyPilot AI · v1.5.0 · Android 8.0+", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
         item { Spacer(Modifier.height(8.dp)) }
     }
 }

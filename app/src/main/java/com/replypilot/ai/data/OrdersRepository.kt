@@ -43,21 +43,24 @@ class OrdersRepository(private val context: Context) {
     suspend fun add(order: OrderEntry) {
         val current = orders.first()
         val updated = (listOf(order) + current).take(200)
-        context.ordersStore.edit { prefs: MutablePreferences -> prefs[Keys.orders] = toJson(updated) }
+        replaceLocal(updated)
+        SupabaseSync.get(context).markChanged(SupabaseSync.KIND_ORDERS)
+    }
+
+    suspend fun replaceLocal(list: List<OrderEntry>) {
+        context.ordersStore.edit { prefs: MutablePreferences -> prefs[Keys.orders] = toJson(list) }
     }
 
     suspend fun update(order: OrderEntry) {
         val current = orders.first()
-        context.ordersStore.edit { prefs: MutablePreferences ->
-            prefs[Keys.orders] = toJson(current.map { if (it.id == order.id) order else it })
-        }
+        replaceLocal(current.map { if (it.id == order.id) order else it })
+        SupabaseSync.get(context).markChanged(SupabaseSync.KIND_ORDERS)
     }
 
     suspend fun delete(id: String) {
         val current = orders.first()
-        context.ordersStore.edit { prefs: MutablePreferences ->
-            prefs[Keys.orders] = toJson(current.filter { it.id != id })
-        }
+        replaceLocal(current.filter { it.id != id })
+        SupabaseSync.get(context).markChanged(SupabaseSync.KIND_ORDERS)
     }
 
     private fun parse(raw: String): List<OrderEntry> {

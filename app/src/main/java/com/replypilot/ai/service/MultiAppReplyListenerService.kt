@@ -368,6 +368,13 @@ class MultiAppReplyListenerService : NotificationListenerService() {
         }
         val contextLabel = if (isGroup) "Group: $groupName | Sender: $senderName" else senderName
 
+        // Supabase: refresh shop data if stale (max 5s wait; falls back to the local copy).
+        try {
+            withTimeoutOrNull(5_000L) { com.replypilot.ai.data.SupabaseSync.get(applicationContext).pullIfStale(60_000L) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) { /* offline: use the local copy */ }
+
         // Shop data is needed for handover keywords, closed hours and the prompt.
         val shopInfo = try { shopRepository.currentShopInfo() } catch (e: Exception) { null }
         val products = try { shopRepository.currentProducts() } catch (e: Exception) { emptyList() }

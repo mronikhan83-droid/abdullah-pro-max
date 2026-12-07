@@ -150,6 +150,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         requestListenerRebind(this)
+        // v1.5.0: refresh the shop data from Supabase when the app opens (no-op if not signed in).
+        com.replypilot.ai.data.SupabaseSync.get(applicationContext).pullInBackground()
     }
 }
 

@@ -61,11 +61,32 @@ class ShopRepository(private val context: Context) {
     suspend fun currentShopInfo(): ShopInfo = shopInfo.first()
 
     suspend fun saveProducts(list: List<Product>) {
-        context.shopStore.edit { prefs: MutablePreferences -> prefs[Keys.products] = productsToJson(list) }
+        saveProductsLocal(list)
+        SupabaseSync.get(context).markChanged(SupabaseSync.KIND_PRODUCTS)
     }
 
     suspend fun saveShopInfo(info: ShopInfo) {
+        saveShopInfoLocal(info)
+        SupabaseSync.get(context).markChanged(SupabaseSync.KIND_SHOP)
+    }
+
+    /** Local-only writes (used by the sync when pulling). */
+    suspend fun saveProductsLocal(list: List<Product>) {
+        context.shopStore.edit { prefs: MutablePreferences -> prefs[Keys.products] = productsToJson(list) }
+    }
+
+    suspend fun saveShopInfoLocal(info: ShopInfo) {
         context.shopStore.edit { prefs: MutablePreferences -> prefs[Keys.shop] = shopInfoToJson(info) }
+    }
+
+    suspend fun savedProductsOrNull(): List<Product>? {
+        val raw = context.shopStore.data.first()[Keys.products].orEmpty()
+        return if (raw.isBlank()) null else parseProducts(raw)
+    }
+
+    suspend fun savedShopInfoOrNull(): ShopInfo? {
+        val raw = context.shopStore.data.first()[Keys.shop].orEmpty()
+        return if (raw.isBlank()) null else parseShopInfo(raw)
     }
 
     suspend fun addProduct(product: Product) {
@@ -121,7 +142,7 @@ class ShopRepository(private val context: Context) {
         return array.toString()
     }
 
-    private fun parseShopInfo(raw: String): ShopInfo {
+    fun parseShopInfo(raw: String): ShopInfo {
         return try {
             val o = JSONObject(raw)
             ShopInfo(
@@ -140,7 +161,7 @@ class ShopRepository(private val context: Context) {
         }
     }
 
-    private fun shopInfoToJson(info: ShopInfo): String {
+    fun shopInfoToJson(info: ShopInfo): String {
         return JSONObject().apply {
             put("address", info.address)
             put("deliveryDhaka", info.deliveryDhaka)

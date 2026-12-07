@@ -45,7 +45,17 @@ class TrainingRepository(private val context: Context) {
     suspend fun currentEntries(): List<TrainedAnswer> = entries.first()
 
     suspend fun save(list: List<TrainedAnswer>) {
+        saveLocal(list)
+        SupabaseSync.get(context).markChanged(SupabaseSync.KIND_TRAINING)
+    }
+
+    suspend fun saveLocal(list: List<TrainedAnswer>) {
         context.trainingStore.edit { prefs: MutablePreferences -> prefs[Keys.entries] = toJson(list) }
+    }
+
+    suspend fun savedEntriesOrNull(): List<TrainedAnswer>? {
+        val raw = context.trainingStore.data.first()[Keys.entries].orEmpty()
+        return if (raw.isBlank()) null else parse(raw)
     }
 
     suspend fun add(entry: TrainedAnswer) {
@@ -63,6 +73,7 @@ class TrainingRepository(private val context: Context) {
     /** Reset to the built-in defaults: clears the saved list, the flow falls back to defaults. */
     suspend fun resetToDefaults() {
         context.trainingStore.edit { prefs: MutablePreferences -> prefs.remove(Keys.entries) }
+        SupabaseSync.get(context).markChanged(SupabaseSync.KIND_TRAINING)
     }
 
     private fun parse(raw: String): List<TrainedAnswer> {
